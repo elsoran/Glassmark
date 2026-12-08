@@ -20,6 +20,16 @@ describe("selectorFor", () => {
     expect(document.querySelector(selectorFor(b))).toBe(b);
   });
 
+  it("keeps paths through deeply nested markup short", () => {
+    const deep = "<div>".repeat(30) + "<section><p>one</p><p>two</p></section>" + "</div>".repeat(30);
+    document.body.innerHTML = deep + "<p>three</p>";
+    const p = document.querySelectorAll("section p")[1];
+    const s = selectorFor(p);
+    expect(document.querySelectorAll(s)).toHaveLength(1);
+    expect(document.querySelector(s)).toBe(p);
+    expect(s.length).toBeLessThan(60);
+  });
+
   it("skips generated ids", () => {
     document.body.innerHTML = `<div id="r1234567"><p>x</p></div>`;
     expect(selectorFor(document.querySelector("div")!)).not.toContain("#r1234567");

@@ -65,6 +65,11 @@ function nthPath(el: Element, root: ParentNode): string {
       break;
     }
   }
+  // Keep the shortest tail of the path that still finds only this element.
+  for (let i = parts.length - 1; i > 0; i--) {
+    const tail = parts.slice(i).join(" > ");
+    if (unique(root, tail, el)) return tail;
+  }
   return parts.join(" > ");
 }
 
