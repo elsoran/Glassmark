@@ -49,6 +49,7 @@ class Overlay {
     this.stage.setAttribute("popover", "manual");
     this.root.append(this.stage);
     this.store.host = this.host;
+    this.store.root = this.root;
   }
 
   mount(): void {
@@ -237,11 +238,8 @@ class Overlay {
     this.cleanups.push(() => ["pointerdown", "keydown", "wheel"].forEach((ev) => removeEventListener(ev, ping, { capture: true } as EventListenerOptions)));
   }
 
-  private toastTimer: ReturnType<typeof setTimeout> | undefined;
   toast(text: string): void {
-    this.store.set({ toast: text });
-    clearTimeout(this.toastTimer);
-    this.toastTimer = setTimeout(() => this.store.set({ toast: null }), 3200);
+    this.store.toast(text);
   }
 
   private focusItem(id: string): void {
@@ -275,7 +273,7 @@ class Overlay {
 
   run(action: Action): void {
     const st = this.store.state;
-    const setMode = (mode: Mode) => this.store.set({ mode, draft: null, openItem: null });
+    const setMode = (mode: Mode) => this.store.setMode(mode);
     switch (action) {
       case "escape":
         if (st.help) this.store.set({ help: false });

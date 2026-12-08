@@ -28,3 +28,6 @@ Choices made where the spec is silent, and why. Newest last.
 - **Comment crop near an edge:** the 600×400 box is trimmed at the viewport edge, not shifted.
 - **Send waits for saves in flight**, so pressing S right after Enter sends the new item too.
 - **MCP server instructions** are the index's two instruction lines (the rule line and the workflow line), not the heading: the heading's item count would be stale for the rest of the MCP session.
+- **Pick:** the pin sits at the picked element's top-left corner; `Enter` also locks the highlighted element (handy after arrow keys). Shift+click on an added element removes it.
+- **Draw:** `Esc` in stage 2 closes the popover and returns to stage 1 with the strokes kept; `Esc` again discards. The tool resets to the pen each time Draw mode starts. Saved drawings stay on the page (faded) as markup, so `H` hides them.
+- **Text:** a selection must sit inside one text node (leading and trailing spaces are trimmed). Without a note, the comment reads `Change "old" to "new".` The edit is found again by its text plus up to 32 characters either side, inside the target element first; script and style text is never touched. Edits are re-applied while the item is open; once the item is accepted, the edit is no longer applied.

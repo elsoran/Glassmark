@@ -73,6 +73,17 @@ export const overlayCSS = /* css */ `
 .help dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; }
 .help dt { font-weight: 600; } .help dd { margin: 0; }
 
+.hover-box.extra { border-style: dashed; }
+.draw-live, .drawing { position: fixed; inset: 0; pointer-events: none; overflow: visible; }
+.draw-live.active { pointer-events: auto; cursor: crosshair; touch-action: none; }
+.drawing { opacity: 0.55; }
+.ink { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.ink line, .ink polyline { fill: none; }
+.blur { fill: rgba(127,127,127,0.35); stroke: var(--accent); stroke-width: 2; stroke-dasharray: 6 4; }
+.draw-hint {
+  position: fixed; left: 50%; top: 14px; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 999px; pointer-events: auto;
+}
 .hover-box { position: fixed; border: 2px solid var(--accent); background: var(--accent-25); pointer-events: none; border-radius: 2px; }
 .hover-label { position: fixed; padding: 2px 6px; border-radius: 6px; background: var(--accent); color: #fff; font: 11px/16px var(--font); pointer-events: none; white-space: nowrap; }
 `;

@@ -110,14 +110,19 @@ export function redactions(selectors: string[], extra: Rect[] = []): Rect[] {
 
 const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
 
+let hiding = 0;
+let shownVisibility = "";
+
 /**
  * Capture the visible tab and crop. Glassmark UI is hidden during capture,
  * except an element passed in `keep` (draw strokes being captured).
  */
 export async function screenshot(host: HTMLElement, rect: Rect, opts: { redact?: Rect[]; selectors?: string[]; keep?: HTMLElement | null } = {}): Promise<Omit<Shot, "role"> | null> {
-  const prevHost = host.style.visibility;
-  const prevKeep = opts.keep?.style.visibility;
+  // Captures can overlap (a before-shot still running when another starts):
+  // hide once, restore when the last one finishes.
+  if (hiding++ === 0) shownVisibility = host.style.visibility;
   host.style.visibility = "hidden";
+  const prevKeep = opts.keep?.style.visibility;
   if (opts.keep) opts.keep.style.visibility = "visible";
   try {
     await frame();
@@ -132,8 +137,8 @@ export async function screenshot(host: HTMLElement, rect: Rect, opts: { redact?:
     }
     return { dataUrl: r.dataUrl, width: r.width!, height: r.height! };
   } finally {
-    host.style.visibility = prevHost;
     if (opts.keep) opts.keep.style.visibility = prevKeep ?? "";
+    if (--hiding === 0) host.style.visibility = shownVisibility;
   }
 }
 
@@ -146,12 +151,14 @@ export interface EvidenceOptions {
   redact?: Rect[];
   keep?: HTMLElement | null;
   createdAt?: number;
+  /** Crop around this viewport rect (+24px) instead of the target's box. */
+  rect?: Rect;
 }
 
 export async function collectEvidence(item: Item, o: EvidenceOptions): Promise<Evidence> {
   const out: Evidence = { screenshots: [], errors: recentErrors(o.createdAt ?? Date.now()) };
   if (!o.screenshots) return out;
-  const box = item.kind === "comment" ? null : o.target?.getBoundingClientRect() ?? null;
+  const box = o.rect ?? (item.kind === "comment" ? null : o.target?.getBoundingClientRect() ?? null);
   const shot = await screenshot(o.host, cropRect(box, o.point), { redact: o.redact, selectors: o.selectors, keep: o.keep });
   if (shot) out.screenshots.push({ role: "crop", ...shot });
   return out;

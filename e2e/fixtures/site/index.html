@@ -29,6 +29,8 @@
       // Page shortcuts: if Glassmark keys leak, these record them.
       window.pageKeys = [];
       document.addEventListener("keydown", (e) => window.pageKeys.push(e.key));
+      // Simulates a framework re-rendering the heading (replaces its text node).
+      window.rerender = (text) => { document.getElementById("title").textContent = text ?? "Tickets"; };
       document.getElementById("open-dialog").onclick = () => document.getElementById("dlg").showModal();
       document.getElementById("close-dialog").onclick = () => document.getElementById("dlg").close();
       document.querySelector("[data-testid=ticket-save]").onclick = () => {

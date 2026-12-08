@@ -4,10 +4,11 @@ import type { TargetedKeyboardEvent } from "preact";
 import { CHIPS, STATUS_LABEL, tone, now, type Chip, type Item } from "../shared/item";
 import { ulid } from "../shared/ulid";
 import { elementAt, elementContext, resolveSelector, selectorFor } from "./context";
-import { collectEvidence, currentViewport } from "./evidence";
+import { collectEvidence, currentViewport, type Shot } from "./evidence";
 import { rpc } from "./rpc";
 import { screenshotsOn } from "../shared/settings";
-import { type Mode, type Store, useStore } from "./store";
+import { type Draft, type Mode, type Store, useStore } from "./store";
+import { DrawLayer, PickLayer, SavedDrawings, TextLayer } from "./modes";
 
 const MODES: { mode: Mode; label: string; key: string }[] = [
   { mode: "mouse", label: "Mouse", key: "M" },
@@ -97,7 +98,11 @@ export function App({ store }: { store: Store }) {
           <Pin key={item.id} item={item} n={n} onOpen={() => store.set({ openItem: item.id, draft: null })} />
         ))}
       </div>
+      <SavedDrawings items={pins.map((p) => p.item)} />
       {s.mode === "comment" && !s.draft && <CaptureLayer store={store} />}
+      {s.mode === "pick" && <PickLayer store={store} />}
+      {s.mode === "draw" && <DrawLayer store={store} />}
+      <TextLayer store={store} />
       {s.draft && <Composer store={store} />}
       {s.openItem && <ItemCard store={store} id={s.openItem} />}
       <Toolbar store={store} />
@@ -160,46 +165,9 @@ function Composer({ store }: { store: Store }) {
     const comment = (ref.current?.value ?? "").trim();
     if (!comment || busy) return;
     setBusy(true);
-    const el = d.el;
-    const r = el.getBoundingClientRect();
-    const id = ulid();
-    const item: Item = {
-      id,
-      kind: d.kind,
-      status: "draft",
-      comment,
-      chip: d.chip,
-      site: location.origin,
-      url: location.href,
-      title: document.title.slice(0, 200),
-      viewport: currentViewport(),
-      targets: [el, ...(d.extra ?? [])].map(elementContext),
-      anchor: {
-        selector: selectorFor(el),
-        offsetPct: { x: r.width ? (d.x - r.left) / r.width : 0.5, y: r.height ? (d.y - r.top) / r.height : 0.5 },
-        docPoint: { x: Math.round(d.x + scrollX), y: Math.round(d.y + scrollY) },
-      },
-      screenshots: [],
-      errors: [],
-      thread: [],
-      createdAt: now(),
-      updatedAt: now(),
-    };
-    const settings = store.state.snapshot.settings;
-    const ev = await collectEvidence(item, {
-      host: store.host,
-      screenshots: screenshotsOn(settings, location.origin),
-      selectors: settings.redactSelectors,
-      point: { x: d.x, y: d.y },
-      target: el,
-    });
-    const res = await rpc<{ item?: Item; error?: string }>({ t: "save", item: { ...item, errors: ev.errors }, screenshots: ev.screenshots });
+    const error = await saveDraft(store, d, comment);
     setBusy(false);
-    if (res?.error) {
-      setErr(res.error);
-      return;
-    }
-    store.set((st) => ({ draft: null, items: upsert(st.items, res.item!) }));
+    if (error) setErr(error);
   };
   const save = () => store.track(doSave());
 
@@ -246,6 +214,58 @@ function Composer({ store }: { store: Store }) {
   );
 }
 
+/** Build the item for a draft, attach evidence, and save it. Returns an error message on failure. */
+export async function saveDraft(store: Store, d: Draft, comment: string, extraShots: Shot[] = []): Promise<string | undefined> {
+  const el = d.el;
+  const r = el.getBoundingClientRect();
+  const item: Item = {
+    id: ulid(),
+    kind: d.kind,
+    status: "draft",
+    comment,
+    chip: d.chip,
+    site: location.origin,
+    url: location.href,
+    title: document.title.slice(0, 200),
+    viewport: currentViewport(),
+    targets: [el, ...(d.extra ?? [])].map(elementContext),
+    anchor: {
+      selector: selectorFor(el),
+      offsetPct: { x: r.width ? (d.x - r.left) / r.width : 0.5, y: r.height ? (d.y - r.top) / r.height : 0.5 },
+      docPoint: { x: Math.round(d.x + scrollX), y: Math.round(d.y + scrollY) },
+      ...(d.textQuote ? { textQuote: d.textQuote } : {}),
+    },
+    ...(d.textEdit ? { textEdit: d.textEdit } : {}),
+    ...(d.drawing ? { drawing: d.drawing } : {}),
+    screenshots: [],
+    errors: [],
+    thread: [],
+    createdAt: now(),
+    updatedAt: now(),
+  };
+  const settings = store.state.snapshot.settings;
+  const shotsOn = screenshotsOn(settings, location.origin);
+  const ev = await collectEvidence(item, {
+    host: store.host,
+    screenshots: shotsOn && d.kind !== "text",
+    selectors: settings.redactSelectors,
+    point: { x: d.x, y: d.y },
+    target: el,
+    rect: d.crop,
+    redact: d.redact,
+    keep: d.kind === "draw" ? store.root.querySelector<HTMLElement>(".draw-live") : null,
+  });
+  const shots = shotsOn ? [...ev.screenshots, ...extraShots] : [];
+  const res = await rpc<{ item?: Item; error?: string }>({ t: "save", item: { ...item, errors: ev.errors }, screenshots: shots });
+  if (!res || res.error) return res?.error ?? "Glassmark couldn't save this item";
+  store.set((st) => ({
+    draft: null,
+    items: upsert(st.items, res.item!),
+    ...(d.kind === "draw" ? { draw: { ...st.draw, strokes: [], current: null } } : {}),
+    ...(d.kind === "pick" ? { pick: { el: null, extra: [] } } : {}),
+  }));
+}
+
 export function upsert(items: Item[], it: Item): Item[] {
   const rest = items.filter((x) => x.id !== it.id);
   return it.status === "accepted" ? rest : [...rest, it];
@@ -267,7 +287,7 @@ function ItemCard({ store, id }: { store: Store; id: string }) {
     const body = replyRef.current?.value.trim();
     if (!body) return;
     const r = await rpc<{ error?: string }>({ t: "reply", id: item.id, body });
-    if (r?.error) store.set({ toast: r.error });
+    if (r?.error) store.toast(r.error);
     else if (replyRef.current) replyRef.current.value = "";
   };
 
@@ -361,7 +381,7 @@ function Toolbar({ store }: { store: Store }) {
   return (
     <div class="toolbar glass" role="toolbar" aria-label="Glassmark">
       {MODES.map((m) => (
-        <button class="btn" aria-pressed={s.mode === m.mode} title={`${m.label} (${m.key})`} onClick={() => store.set({ mode: m.mode, draft: null })}>
+        <button class="btn" aria-pressed={s.mode === m.mode} title={`${m.label} (${m.key})`} onClick={() => store.setMode(m.mode)}>
           {m.label}
         </button>
       ))}
@@ -396,7 +416,7 @@ function Toolbar({ store }: { store: Store }) {
 export async function sendAll(store: Store): Promise<void> {
   await Promise.allSettled([...store.saving]);
   const r = await rpc<{ sent: number; error?: string }>({ t: "send" });
-  store.set({ toast: r?.error ?? (r?.sent ? `Sent ${r.sent} item${r.sent === 1 ? "" : "s"}` : "No drafts to send") });
+  store.toast(r?.error ?? (r?.sent ? `Sent ${r.sent} item${r.sent === 1 ? "" : "s"}` : "No drafts to send"));
 }
 
 const HELP: [string, string][] = [

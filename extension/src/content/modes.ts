@@ -1,4 +1,603 @@
-// Mode-specific key handling (pick navigation, draw tools, text toggle) — step 6.
-export function handleModeKey(_overlay: unknown, _e: KeyboardEvent): boolean {
+// Pick, Draw and Text modes (spec 5.2), and their mode-specific keys.
+import { h, type JSX } from "preact";
+import { useEffect, useRef, useState } from "preact/hooks";
+import type { Item, Rect, Stroke, StrokeTool } from "../shared/item";
+import { isEditableTarget } from "../shared/keys";
+import { elementAt, rectOf, resolveSelector, shortLabel } from "./context";
+import { screenshot, type Shot } from "./evidence";
+import { rpc } from "./rpc";
+import { saveDraft, upsert } from "./app";
+import { useStore, type Store } from "./store";
+
+const PAD = 24;
+
+// ---------- Pick ----------
+
+function pickLabel(el: Element): string {
+  const r = el.getBoundingClientRect();
+  return `${shortLabel(el)} ${Math.round(r.width)}×${Math.round(r.height)}`;
+}
+
+function lockPick(store: Store, el: Element): void {
+  const extra = store.state.pick.extra.filter((x) => x !== el);
+  const rects = [el, ...extra].map((e) => e.getBoundingClientRect());
+  const crop = union(rects.map((r) => ({ x: r.left, y: r.top, width: r.width, height: r.height })));
+  const r = el.getBoundingClientRect();
+  store.set({ draft: { el, x: r.left, y: r.top, kind: "pick", comment: "", extra, crop }, openItem: null });
+}
+
+function Box({ el, label, extra }: { el: Element; label?: boolean; extra?: boolean }) {
+  const r = el.getBoundingClientRect();
+  const top = r.top > 22 ? r.top - 20 : r.bottom + 2;
+  return h(
+    "div",
+    null,
+    h("div", { class: `hover-box${extra ? " extra" : ""}`, style: { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` } }),
+    label ? h("div", { class: "hover-label", style: { left: `${Math.max(0, r.left)}px`, top: `${top}px` } }, pickLabel(el)) : null,
+  );
+}
+
+export function PickLayer({ store }: { store: Store }) {
+  const s = useStore(store);
+  const { el, extra } = s.pick;
+  const locked = s.draft?.kind === "pick";
+  const boxes: JSX.Element[] = [];
+  for (const x of extra) boxes.push(h(Box, { el: x, extra: true }));
+  const cur = locked ? s.draft!.el : el;
+  if (cur) boxes.push(h(Box, { el: cur, label: !locked }));
+  return h(
+    "div",
+    null,
+    locked
+      ? null
+      : h("div", {
+          class: "capture pick",
+          onPointerMove: (e: PointerEvent) => {
+            const t = elementAt(e.clientX, e.clientY, store.host);
+            if (t !== store.state.pick.el) store.set((st) => ({ pick: { ...st.pick, el: t } }));
+          },
+          onPointerDown: (e: PointerEvent) => e.preventDefault(),
+          onClick: (e: MouseEvent) => {
+            e.preventDefault();
+            const t = store.state.pick.el ?? elementAt(e.clientX, e.clientY, store.host);
+            if (!t) return;
+            if (e.shiftKey) {
+              store.set((st) => {
+                const has = st.pick.extra.includes(t);
+                return { pick: { el: t, extra: has ? st.pick.extra.filter((x) => x !== t) : [...st.pick.extra, t] } };
+              });
+              return;
+            }
+            lockPick(store, t);
+          },
+        }),
+    ...boxes,
+  );
+}
+
+function pickKey(store: Store, e: KeyboardEvent): boolean {
+  const st = store.state;
+  if (st.draft) return false;
+  const el = st.pick.el;
+  if (!el) return false;
+  let next: Element | null = null;
+  switch (e.key) {
+    case "ArrowUp":
+      next = el.parentElement && el.parentElement !== document.documentElement ? el.parentElement : null;
+      break;
+    case "ArrowDown":
+      next = el.firstElementChild;
+      break;
+    case "ArrowLeft":
+      next = el.previousElementSibling;
+      break;
+    case "ArrowRight":
+      next = el.nextElementSibling;
+      break;
+    case "Enter":
+      lockPick(store, el);
+      return true;
+    default:
+      return false;
+  }
+  if (next && next !== store.host) store.set((s) => ({ pick: { ...s.pick, el: next } }));
+  return true;
+}
+
+// ---------- Draw ----------
+
+const TOOL_KEYS: Record<string, StrokeTool> = { f: "pen", r: "rect", a: "arrow", b: "blur" };
+const TOOL_LABEL: Record<StrokeTool, string> = { pen: "Pen", rect: "Box", arrow: "Arrow", blur: "Blur" };
+
+function bboxOf(strokes: Stroke[]): Rect {
+  let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+  for (const s of strokes)
+    for (const [x, y] of s.points) {
+      x1 = Math.min(x1, x);
+      y1 = Math.min(y1, y);
+      x2 = Math.max(x2, x);
+      y2 = Math.max(y2, y);
+    }
+  return { x: Math.round(x1), y: Math.round(y1), width: Math.round(x2 - x1), height: Math.round(y2 - y1) };
+}
+
+function union(rects: Rect[]): Rect {
+  const x = Math.min(...rects.map((r) => r.x));
+  const y = Math.min(...rects.map((r) => r.y));
+  const x2 = Math.max(...rects.map((r) => r.x + r.width));
+  const y2 = Math.max(...rects.map((r) => r.y + r.height));
+  return { x, y, width: x2 - x, height: y2 - y };
+}
+
+function boxOf(s: Stroke): Rect {
+  const [a, b] = [s.points[0], s.points[s.points.length - 1]];
+  return { x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), width: Math.abs(a[0] - b[0]), height: Math.abs(a[1] - b[1]) };
+}
+
+function strokeEl(s: Stroke, i: number): JSX.Element | null {
+  const p = s.points;
+  if (!p.length) return null;
+  switch (s.tool) {
+    case "pen":
+      return h("polyline", { key: i, class: "ink", points: p.map(([x, y]) => `${x},${y}`).join(" ") });
+    case "rect": {
+      const b = boxOf(s);
+      return h("rect", { key: i, class: "ink", x: b.x, y: b.y, width: b.width, height: b.height, rx: 3 });
+    }
+    case "blur": {
+      const b = boxOf(s);
+      return h("rect", { key: i, class: "blur", x: b.x, y: b.y, width: b.width, height: b.height });
+    }
+    case "arrow": {
+      const [x1, y1] = p[0];
+      const [x2, y2] = p[p.length - 1];
+      const ang = Math.atan2(y2 - y1, x2 - x1);
+      const head = (d: number) => `${x2 - 14 * Math.cos(ang + d)},${y2 - 14 * Math.sin(ang + d)}`;
+      return h("g", { key: i, class: "ink" }, h("line", { x1, y1, x2, y2 }), h("polyline", { points: `${head(0.45)} ${x2},${y2} ${head(-0.45)}` }));
+    }
+  }
+}
+
+/** Strokes in document coordinates, drawn in a fixed SVG shifted by the scroll offset. */
+function Strokes({ strokes, cls, onPointer }: { strokes: Stroke[]; cls: string; onPointer?: Record<string, (e: PointerEvent) => void> }) {
+  return h(
+    "svg",
+    { class: cls, width: "100%", height: "100%", ...onPointer },
+    h("g", { transform: `translate(${-scrollX} ${-scrollY})` }, strokes.map(strokeEl)),
+  );
+}
+
+export function SavedDrawings({ items }: { items: Item[] }) {
+  const strokes = items.flatMap((i) => i.drawing?.strokes ?? []);
+  if (!strokes.length) return null;
+  return h(Strokes, { strokes, cls: "drawing markup" });
+}
+
+export function DrawLayer({ store }: { store: Store }) {
+  const s = useStore(store);
+  const { tool, strokes, current } = s.draw;
+  const drafting = s.draft?.kind === "draw";
+  const all = current ? [...strokes, current] : strokes;
+  const doc = (e: PointerEvent): [number, number] => [Math.round(e.clientX + scrollX), Math.round(e.clientY + scrollY)];
+  const handlers = drafting
+    ? undefined
+    : {
+        onPointerDown: (e: PointerEvent) => {
+          if (e.button !== 0) return;
+          e.preventDefault();
+          (e.currentTarget as Element).setPointerCapture(e.pointerId);
+          const p = doc(e);
+          store.set((st) => ({ draw: { ...st.draw, current: { tool: st.draw.tool, points: [p, p] } } }));
+        },
+        onPointerMove: (e: PointerEvent) => {
+          const c = store.state.draw.current;
+          if (!c) return;
+          const p = doc(e);
+          let points: [number, number][];
+          if (c.tool === "pen") {
+            const last = c.points[c.points.length - 1];
+            if (Math.hypot(p[0] - last[0], p[1] - last[1]) < 2) return;
+            points = [...c.points, p];
+          } else points = [c.points[0], p];
+          store.set((st) => ({ draw: { ...st.draw, current: { ...c, points } } }));
+        },
+        onPointerUp: () => {
+          const c = store.state.draw.current;
+          if (!c) return;
+          const b = bboxOf([c]);
+          const keep = c.tool === "pen" ? c.points.length > 2 || b.width + b.height > 4 : b.width + b.height > 6;
+          store.set((st) => ({ draw: { ...st.draw, current: null, strokes: keep ? [...st.draw.strokes, c] : st.draw.strokes } }));
+        },
+      };
+  return h(
+    "div",
+    null,
+    h(Strokes, { strokes: all, cls: `draw-live${drafting ? "" : " active"}`, onPointer: handlers }),
+    drafting
+      ? null
+      : h(
+          "div",
+          { class: "draw-hint glass", role: "status" },
+          (["pen", "rect", "arrow", "blur"] as StrokeTool[]).map((t) =>
+            h("button", { class: "btn chip", "aria-pressed": tool === t, onClick: () => store.set((st) => ({ draw: { ...st.draw, tool: t } })) }, `${TOOL_LABEL[t]} ${Object.keys(TOOL_KEYS).find((k) => TOOL_KEYS[k] === t)!.toUpperCase()}`),
+          ),
+          h("span", { class: "meta" }, strokes.length ? "Enter to comment · Z undo · Esc discard" : "Draw on the page"),
+        ),
+  );
+}
+
+function finishDrawing(store: Store): void {
+  const { strokes } = store.state.draw;
+  if (!strokes.length) return;
+  const bbox = bboxOf(strokes);
+  const vx = bbox.x - scrollX;
+  const vy = bbox.y - scrollY;
+  const cx = Math.min(innerWidth - 1, Math.max(0, vx + bbox.width / 2));
+  const cy = Math.min(innerHeight - 1, Math.max(0, vy + bbox.height / 2));
+  const el = elementAt(cx, cy, store.host) ?? document.body;
+  const redact = strokes
+    .filter((s) => s.tool === "blur")
+    .map(boxOf)
+    .map((b) => ({ x: b.x - scrollX, y: b.y - scrollY, width: b.width, height: b.height }));
+  store.set({
+    draft: { el, x: vx, y: vy, kind: "draw", comment: "", drawing: { bbox, strokes }, crop: { x: vx, y: vy, width: bbox.width, height: bbox.height }, redact },
+    openItem: null,
+  });
+}
+
+function drawKey(store: Store, e: KeyboardEvent): boolean {
+  const st = store.state;
+  if (st.draft) return false;
+  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  if (TOOL_KEYS[k]) {
+    store.set((s) => ({ draw: { ...s.draw, tool: TOOL_KEYS[k] } }));
+    return true;
+  }
+  if (k === "z") {
+    store.set((s) => ({ draw: { ...s.draw, strokes: s.draw.strokes.slice(0, -1) } }));
+    return true;
+  }
+  if (k === "Enter") {
+    finishDrawing(store);
+    return true;
+  }
+  if (k === "Escape" && (st.draw.strokes.length || st.draw.current)) {
+    store.set((s) => ({ draw: { ...s.draw, strokes: [], current: null } }));
+    return true;
+  }
   return false;
+}
+
+// ---------- Text ----------
+
+interface Applied {
+  item: Item;
+  node: Text;
+  start: number; // offset of the replacement in node.data
+}
+
+const QUOTE = 32;
+
+/** Find the text node an edit belongs to, in its original or edited form. */
+function locate(item: Item): { node: Text; start: number; edited: boolean } | null {
+  const q = item.anchor.textQuote;
+  const te = item.textEdit;
+  if (!q || !te) return null;
+  const forms = [
+    { text: q.prefix + te.replacement + q.suffix, edited: true },
+    { text: q.prefix + te.original + q.suffix, edited: false },
+  ];
+  const skip = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEXTAREA", "TEMPLATE", "GLASSMARK-ROOT"]);
+  const search = (root: Node) => {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode: (n) => {
+        for (let p = n.parentElement; p; p = p.parentElement) if (skip.has(p.tagName)) return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      },
+    });
+    for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
+      for (const f of forms) {
+        const i = n.data.indexOf(f.text);
+        if (i >= 0) return { node: n, start: i + q.prefix.length, edited: f.edited };
+      }
+    }
+    return null;
+  };
+  // The edited element first, then the rest of the page.
+  const target = resolveSelector(item.anchor.selector, item.targets[0]?.shadowHosts);
+  return (target && search(target)) || search(document.body);
+}
+
+function setText(a: Applied, edited: boolean): void {
+  const te = a.item.textEdit!;
+  const now = edited ? te.original : te.replacement;
+  const want = edited ? te.replacement : te.original;
+  const d = a.node.data;
+  if (d.substr(a.start, now.length) === now) a.node.data = d.slice(0, a.start) + want + d.slice(a.start + now.length);
+}
+
+/**
+ * Keeps saved text edits applied in the live DOM. If the app re-renders the
+ * original text, the edit is re-applied; if the text changed otherwise, the
+ * item is marked stale.
+ */
+class TextEdits {
+  applied = new Map<string, Applied>();
+  private observer: MutationObserver | null = null;
+  private timer = 0;
+  private busy = false;
+  constructor(private store: Store) {}
+
+  sync(items: Item[], showOriginal: boolean): void {
+    const page = items.filter((i) => i.kind === "text" && i.textEdit && !i.textEdit.stale && i.status !== "accepted" && i.url.split("#")[0] === location.href.split("#")[0]);
+    const ids = new Set(page.map((i) => i.id));
+    for (const [id, a] of this.applied) {
+      if (!ids.has(id)) {
+        this.mutate(() => setText(a, false));
+        this.applied.delete(id);
+      }
+    }
+    for (const item of page) {
+      const a = this.applied.get(item.id);
+      if (a) a.item = item;
+      else this.attach(item);
+    }
+    this.mutate(() => {
+      for (const a of this.applied.values()) setText(a, !showOriginal);
+    });
+    this.watch();
+  }
+
+  private attach(item: Item): boolean {
+    const hit = locate(item);
+    if (!hit) return false;
+    const a = { item, node: hit.node, start: hit.start };
+    this.applied.set(item.id, a);
+    if (!hit.edited && !this.store.state.showOriginal) this.mutate(() => setText(a, true));
+    return true;
+  }
+
+  private mutate(fn: () => void): void {
+    this.busy = true;
+    try {
+      fn();
+    } finally {
+      this.observer?.takeRecords();
+      this.busy = false;
+    }
+  }
+
+  private watch(): void {
+    if (this.observer || !this.applied.size) return;
+    this.observer = new MutationObserver(() => {
+      if (this.busy) return;
+      clearTimeout(this.timer);
+      this.timer = window.setTimeout(() => this.check(), 50);
+    });
+    this.observer.observe(document.body, { subtree: true, childList: true, characterData: true });
+  }
+
+  private check(): void {
+    const showOriginal = this.store.state.showOriginal;
+    for (const [id, a] of this.applied) {
+      const te = a.item.textEdit!;
+      const cur = showOriginal ? te.original : te.replacement;
+      if (a.node.isConnected && a.node.data.substr(a.start, cur.length) === cur) continue;
+      this.applied.delete(id);
+      if (this.attach(a.item)) continue;
+      // The page changed this text some other way: mark the edit stale.
+      const item: Item = { ...a.item, textEdit: { ...te, stale: true } };
+      rpc<{ item?: Item; error?: string }>({ t: "save", item, screenshots: [] }).then((r) => {
+        if (r?.item) this.store.set((st) => ({ items: upsert(st.items, r.item!) }));
+      });
+    }
+  }
+
+  stop(): void {
+    this.observer?.disconnect();
+    this.observer = null;
+  }
+}
+
+interface Session {
+  node: Text;
+  start: number;
+  original: string;
+  full: string; // node.data before editing
+  prefix: string;
+  suffix: string;
+  rect: Rect; // viewport, of the selection's element
+  at: { x: number; y: number };
+  before: Promise<Omit<Shot, "role"> | null>;
+}
+
+/** Selection inside one text node of the page, outside Glassmark. */
+function selectionSession(store: Store): Omit<Session, "before"> | null {
+  const sel = getSelection();
+  if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null;
+  const r = sel.getRangeAt(0);
+  if (r.startContainer.nodeType !== Node.TEXT_NODE) return null;
+  const node = r.startContainer as Text;
+  if (store.host.contains(node) || !node.parentElement || isEditableTarget([node.parentElement])) return null;
+  // A double-click can end the range just past the text node (or on trailing
+  // space); accept it when the selected text is all inside this node.
+  let start = r.startOffset;
+  let end = r.endContainer === node ? r.endOffset : node.data.length;
+  const raw = node.data.slice(start, end);
+  start += raw.length - raw.trimStart().length;
+  end -= raw.length - raw.trimEnd().length;
+  const original = node.data.slice(start, end);
+  if (!original || (r.endContainer !== node && r.toString().trim() !== original)) return null;
+  const box = r.getBoundingClientRect();
+  return {
+    node,
+    start,
+    original,
+    full: node.data,
+    prefix: node.data.slice(Math.max(0, start - QUOTE), start),
+    suffix: node.data.slice(end, end + QUOTE),
+    rect: rectOf(node.parentElement),
+    at: { x: box.left, y: box.bottom },
+  };
+}
+
+function padded(r: Rect): Rect {
+  return { x: r.x - PAD, y: r.y - PAD, width: r.width + 2 * PAD, height: r.height + 2 * PAD };
+}
+
+export function TextLayer({ store }: { store: Store }) {
+  const s = useStore(store);
+  const edits = useRef<TextEdits | null>(null);
+  edits.current ??= new TextEdits(store);
+  const [session, setSession] = useState<Session | null>(null);
+
+  useEffect(() => edits.current!.sync(s.items, s.showOriginal), [s.items, s.showOriginal]);
+  useEffect(() => () => edits.current!.stop(), []);
+
+  useEffect(() => {
+    if (s.mode !== "text" || session) return;
+    let opened = false; // a double-click fires two mouseups
+    const open = () => {
+      if (opened) return;
+      const base = selectionSession(store);
+      if (!base) return;
+      opened = true;
+      const settings = store.state.snapshot.settings;
+      const shots = settings.screenshots && settings.sites[location.origin]?.screenshots !== false;
+      const before = shots ? screenshot(store.host, padded(base.rect), { selectors: settings.redactSelectors }) : Promise.resolve(null);
+      setSession({ ...base, before });
+    };
+    const onUp = () => setTimeout(open, 0);
+    const onKeyUp = (e: KeyboardEvent) => e.shiftKey && onUp();
+    document.addEventListener("mouseup", onUp, true);
+    document.addEventListener("keyup", onKeyUp, true);
+    return () => {
+      document.removeEventListener("mouseup", onUp, true);
+      document.removeEventListener("keyup", onKeyUp, true);
+    };
+  }, [s.mode, session, store]);
+
+  useEffect(() => {
+    if (s.mode !== "text" && session) {
+      session.node.data = session.full;
+      setSession(null);
+    }
+  }, [s.mode, session]);
+
+  return session ? h(TextEditor, { store, session, close: () => setSession(null) }) : null;
+}
+
+function TextEditor({ store, session, close }: { store: Store; session: Session; close: () => void }) {
+  const field = useRef<HTMLInputElement>(null);
+  const noteRef = useRef<HTMLTextAreaElement>(null);
+  const [note, setNote] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+
+  useEffect(() => {
+    // Set once: a value prop would reset the field on every re-render.
+    if (field.current) field.current.value = session.original;
+    field.current?.focus();
+    field.current?.select();
+  }, [session]);
+  useEffect(() => {
+    if (note) noteRef.current?.focus();
+  }, [note]);
+
+  const live = (value: string) => {
+    const { node, start, original, full } = session;
+    if (node.data !== full && !node.isConnected) return;
+    node.data = full.slice(0, start) + value + full.slice(start + original.length);
+  };
+  const revert = () => {
+    session.node.data = session.full;
+    getSelection()?.removeAllRanges();
+    close();
+  };
+  const save = async () => {
+    const replacement = field.current?.value ?? "";
+    if (busy || replacement === session.original) return;
+    setBusy(true);
+    live(replacement);
+    const el = session.node.parentElement ?? document.body;
+    const before = await session.before;
+    const settings = store.state.snapshot.settings;
+    await new Promise((r) => requestAnimationFrame(r));
+    const after = before ? await screenshot(store.host, padded(rectOf(el)), { selectors: settings.redactSelectors }) : null;
+    const shots: Shot[] = [];
+    if (before) shots.push({ ...before, role: "before" });
+    if (after) shots.push({ ...after, role: "after" });
+    const typed = noteRef.current?.value.trim() ?? "";
+    const comment = typed || `Change "${session.original}" to "${replacement}".`;
+    const r = el.getBoundingClientRect();
+    const error = await store.track(
+      saveDraft(
+        store,
+        {
+          el,
+          x: Math.max(r.left, Math.min(session.at.x, r.right)),
+          y: r.top,
+          kind: "text",
+          comment,
+          textEdit: { original: session.original, replacement },
+          textQuote: { exact: session.original, prefix: session.prefix, suffix: session.suffix },
+        },
+        comment,
+        shots,
+      ),
+    );
+    setBusy(false);
+    if (error) {
+      setErr(error);
+      return;
+    }
+    getSelection()?.removeAllRanges();
+    close();
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      save();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      revert();
+    } else if (e.key === "Tab" && !note && e.target === field.current) {
+      e.preventDefault();
+      setNote(true);
+    }
+  };
+  const left = Math.max(12, Math.min(session.at.x, innerWidth - 332));
+  const top = session.at.y + 8 + 150 > innerHeight ? Math.max(12, session.at.y - 170) : session.at.y + 8;
+  return h(
+    "div",
+    { class: "popover glass", role: "dialog", "aria-label": "Edit text", style: { left: `${left}px`, top: `${top}px` }, onKeyDown: onKey },
+    h("input", { ref: field, class: "field", "data-glassmark-field": true, onInput: (e: Event) => live((e.target as HTMLInputElement).value) }),
+    note ? h("textarea", { ref: noteRef, class: "field", "data-glassmark-field": true, rows: 2, placeholder: "Note for the agent (optional)" }) : null,
+    err ? h("div", { class: "meta", role: "alert" }, err) : null,
+    h("div", { class: "meta" }, "Enter saves · Esc reverts · Tab adds a note"),
+  );
+}
+
+// ---------- keys ----------
+
+/** Mode-specific keys. Returns true when the key was handled. */
+export function handleModeKey(ov: { store: Store }, e: KeyboardEvent): boolean {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return false;
+  if (isEditableTarget(e.composedPath())) return false;
+  const st = ov.store.state;
+  if (st.passNext) return false;
+  switch (st.mode) {
+    case "pick":
+      return pickKey(ov.store, e);
+    case "draw":
+      return drawKey(ov.store, e);
+    case "text":
+      if (e.key === "\\" && !st.draft) {
+        ov.store.set({ showOriginal: !st.showOriginal });
+        return true;
+      }
+      return false;
+    default:
+      return false;
+  }
 }

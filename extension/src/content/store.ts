@@ -1,6 +1,6 @@
 // Tiny observable store for the overlay.
 import { useEffect, useState } from "preact/hooks";
-import type { Item, Chip } from "../shared/item";
+import type { Item, Chip, Rect, Stroke, StrokeTool } from "../shared/item";
 import type { Snapshot } from "../shared/messages";
 import { withDefaults } from "../shared/settings";
 
@@ -13,11 +13,35 @@ export interface DraftTarget {
   extra?: Element[]; // pick: shift+click additions
 }
 
+export interface Draft extends DraftTarget {
+  kind: Item["kind"];
+  comment: string;
+  chip?: Chip;
+  drawing?: Item["drawing"];
+  textEdit?: Item["textEdit"];
+  textQuote?: Item["anchor"]["textQuote"];
+  /** Viewport rect to crop around instead of the element's box. */
+  crop?: Rect;
+  /** Viewport rects to pixelate (blur boxes). */
+  redact?: Rect[];
+}
+
+export interface DrawState {
+  tool: StrokeTool;
+  strokes: Stroke[]; // document coordinates
+  current: Stroke | null;
+}
+
 export interface OverlayState {
   mode: Mode;
   snapshot: Snapshot;
   items: Item[];
-  draft: (DraftTarget & { kind: Item["kind"]; comment: string; chip?: Chip }) | null;
+  draft: Draft | null;
+  /** Pick mode: hovered element and Shift+click additions. */
+  pick: { el: Element | null; extra: Element[] };
+  draw: DrawState;
+  /** Text mode: show original text instead of edits (\\ toggles). */
+  showOriginal: boolean;
   openItem: string | null;
   hidden: boolean;
   help: boolean;
@@ -29,6 +53,7 @@ type Listener = () => void;
 
 export class Store {
   host!: HTMLElement;
+  root!: ShadowRoot;
   /** Saves in flight (screenshots take a moment); Send waits for them. */
   saving = new Set<Promise<unknown>>();
   track<T>(p: Promise<T>): Promise<T> {
@@ -42,6 +67,9 @@ export class Store {
     snapshot: { app: "unknown", session: null, settings: withDefaults(undefined) },
     items: [],
     draft: null,
+    pick: { el: null, extra: [] },
+    draw: { tool: "pen", strokes: [], current: null },
+    showOriginal: false,
     openItem: null,
     hidden: false,
     help: false,
@@ -54,6 +82,19 @@ export class Store {
     const p = typeof patch === "function" ? patch(this.state) : patch;
     this.state = { ...this.state, ...p };
     for (const l of this.listeners) l();
+  }
+
+  private toastTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Show a toast for a few seconds; a newer toast restarts the timer. */
+  toast(text: string): void {
+    this.set({ toast: text });
+    clearTimeout(this.toastTimer);
+    this.toastTimer = setTimeout(() => this.set({ toast: null }), 3200);
+  }
+
+  /** Switch modes, dropping anything half-made in the old one. */
+  setMode(mode: Mode): void {
+    this.set(() => ({ mode, draft: null, openItem: null, pick: { el: null, extra: [] }, draw: { tool: "pen", strokes: [], current: null } }));
   }
 
   subscribe(l: Listener): () => void {
