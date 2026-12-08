@@ -61,7 +61,8 @@ cp "$work/good" "$rel/glassmark_${os}_${arch}"
 echo "ok: tampered binary rejected"
 
 cp "$rel/SHA256SUMS" "$work/sums"
-sed 's/^./0/' "$work/sums" > "$rel/SHA256SUMS"
+# Change the first hex digit of each line to a different one (a fixed "0" is a no-op 1 time in 16).
+awk '{ c = substr($0, 1, 1); print (c == "0" ? "1" : "0") substr($0, 2) }' "$work/sums" > "$rel/SHA256SUMS"
 if run badsums; then fail "modified checksums accepted" badsums; fi
 grep -q "signature check failed" "$work/out-badsums" || fail "wrong error for modified sums" badsums
 cp "$work/sums" "$rel/SHA256SUMS"

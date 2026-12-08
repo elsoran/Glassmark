@@ -198,11 +198,11 @@ async function setAlwaysOn(origin: string, on: boolean): Promise<boolean> {
       scripts.unshift({ id: ids.errors, matches: [pattern], js: ["errors.js"], runAt: "document_start", world: "MAIN", persistAcrossSessions: true });
     }
     await chrome.scripting.registerContentScripts(scripts);
-  } else {
-    await chrome.permissions.remove({ origins: [pattern] }).catch(() => {});
   }
   const sites = { ...settings.sites, [origin]: { ...settings.sites[origin], alwaysOn: on } };
   await saveSettings({ sites });
+  // The last Always-on site gives the all-site access back.
+  if (!on && !Object.values(sites).some((s) => s.alwaysOn)) await chrome.permissions.remove({ origins: ["<all_urls>"] }).catch(() => {});
   return true;
 }
 

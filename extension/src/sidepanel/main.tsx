@@ -315,7 +315,8 @@ function SiteSettings({ site, settings }: { site: string; settings: Settings }) 
           onChange={async (e) => {
             const on = (e.target as HTMLInputElement).checked;
             if (on) {
-              const ok = await chrome.permissions.request({ origins: [`${site}/*`] });
+              // All-site access, because captureVisibleTab needs <all_urls> (or a toolbar click) once the page navigates.
+              const ok = await chrome.permissions.request({ origins: ["<all_urls>"] });
               if (!ok) return;
             }
             await rpc({ t: "alwaysOn", origin: site, on });

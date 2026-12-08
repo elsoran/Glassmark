@@ -79,7 +79,7 @@ const manifest = {
   side_panel: { default_path: "sidepanel/index.html" },
   permissions: ["activeTab", "scripting", "storage", "nativeMessaging", "sidePanel", "notifications", "offscreen"],
   optional_permissions: ["debugger"],
-  optional_host_permissions: ["http://*/*", "https://*/*"],
+  optional_host_permissions: ["<all_urls>"],
   commands: {
     arm: { suggested_key: { default: "Alt+Shift+G" }, description: "Arm or disarm Glassmark on this tab" },
     send: { suggested_key: { default: "Alt+Shift+S" }, description: "Send drafts" },

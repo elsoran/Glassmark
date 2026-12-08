@@ -65,7 +65,7 @@ The handoff link is the only connection method. No agent configuration is needed
 ## 5. Reviewer experience
 
 ### 5.1 Arming and permissions
-- Toolbar button or `Alt+Shift+G` arms Glassmark on the current tab (uses `activeTab`). "Always on for this site" requests that origin's host permission and registers the content scripts for it with `chrome.scripting.registerContentScripts` (isolated world + MAIN-world error collector at `document_start`).
+- Toolbar button or `Alt+Shift+G` arms Glassmark on the current tab (uses `activeTab`). "Always on for this site" requests all-site host access (`<all_urls>`, which `captureVisibleTab` needs once the page navigates) and registers the content scripts for it with `chrome.scripting.registerContentScripts` (isolated world + MAIN-world error collector at `document_start`).
 - Disarmed tabs get nothing injected.
 
 ### 5.2 Modes (single keys; see 5.5 for rules)
