@@ -27,3 +27,4 @@ Choices made where the spec is silent, and why. Newest last.
 - **Screenshot permission:** `captureVisibleTab` needs `activeTab` or `<all_urls>`; a host permission for the origin is not enough (verified in Chrome 158). Arming with the toolbar button or shortcut grants `activeTab` until the tab navigates. When capture isn't allowed or the tab isn't in front, the item is saved without a screenshot. E2E builds use `<all_urls>` in place of the toolbar click.
 - **Comment crop near an edge:** the 600×400 box is trimmed at the viewport edge, not shifted.
 - **Send waits for saves in flight**, so pressing S right after Enter sends the new item too.
+- **MCP server instructions** are the index's two instruction lines (the rule line and the workflow line), not the heading: the heading's item count would be stale for the rest of the MCP session.

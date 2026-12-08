@@ -431,6 +431,7 @@ if (__E2E__) {
       if (name === "end-session") return endSession();
     },
     session: () => bridge.session,
+    settings: (patch: Partial<Settings>) => saveSettings(patch),
     status: () => appStatus,
   };
 }

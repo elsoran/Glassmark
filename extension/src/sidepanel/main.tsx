@@ -270,7 +270,18 @@ function ItemCard({ item, tabId }: { item: Item; tabId?: number }) {
         <div class="row" onClick={(e) => e.stopPropagation()}>
           {reopen ? (
             <>
-              <textarea ref={note} class="field" rows={2} placeholder="What's still wrong? (optional)" />
+              <textarea
+                ref={note}
+                class="field"
+                rows={2}
+                placeholder="What's still wrong? (optional, Enter reopens)"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    rpc({ t: "reopen", id: item.id, note: note.current?.value });
+                  }
+                }}
+              />
               <button class="btn primary" onClick={() => rpc({ t: "reopen", id: item.id, note: note.current?.value })}>
                 Reopen
               </button>
