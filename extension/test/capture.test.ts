@@ -18,3 +18,29 @@ describe("screenshot geometry", () => {
     expect(fit(800, 600)).toEqual({ width: 800, height: 600 });
   });
 });
+
+describe("screenshot overlay", () => {
+  it("keeps strokes but hides blur box outlines and the rest of the UI while capturing", async () => {
+    const { vi } = await import("vitest");
+    const { screenshot } = await import("../src/content/evidence");
+    const host = document.createElement("div");
+    const keep = document.createElement("div");
+    host.appendChild(keep);
+    document.body.appendChild(host);
+    let during: { host: string; keep: string; capturing: boolean } | null = null;
+    vi.stubGlobal("requestAnimationFrame", (f: FrameRequestCallback) => setTimeout(() => f(0), 0));
+    vi.stubGlobal("chrome", {
+      runtime: {
+        sendMessage: async () => {
+          during = { host: host.style.visibility, keep: keep.style.visibility, capturing: keep.hasAttribute("data-capturing") };
+          return { dataUrl: "data:image/png;base64,", width: 1, height: 1 };
+        },
+      },
+    });
+    await screenshot(host, { x: 0, y: 0, width: 10, height: 10 }, { keep });
+    expect(during).toEqual({ host: "hidden", keep: "visible", capturing: true });
+    expect(keep.hasAttribute("data-capturing")).toBe(false);
+    expect(host.style.visibility).toBe("");
+    vi.unstubAllGlobals();
+  });
+});
