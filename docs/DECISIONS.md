@@ -1,0 +1,26 @@
+# Decisions
+
+Choices made where the spec is silent, and why. Newest last.
+
+## Repository and tooling
+- **Go module path** `github.com/elsoran/glassmark/bridge`, matching where releases are published. Go 1.25 (required by the MCP Go SDK v1.9).
+- **Spike code** lives in `docs/spikes/code/` with results in `docs/spikes/README.md`; it is not part of the product build.
+- **License holder** line reads "The Glassmark authors".
+
+## Bridge
+- **Windows stdio:** Go's `os.Stdin`/`os.Stdout` are raw handles with no text-mode translation, so no `_setmode` call is needed (spike 1).
+- **Outgoing size:** the framer refuses to write anything over 1 MB instead of letting Chrome kill the host.
+- **Bridge-owned fields:** the extension's `item.upsert` can't change an item's thread or resolution. It may only make reviewer status changes: draft ⇄ sent, resolved → accepted/reopened, accepted → reopened. Everything else is the agent's.
+- **Replies to extension requests** reuse the request's `type` and `id` with payload `{ok: true, …}` or `{error: "…"}`.
+- **`wait` cursor:** the bridge keeps one cursor per session. Reading the index moves it to "now" (the index already lists everything open); `wait` returns events after it and advances it. Response: `{"items": [...], "replies": [...]}`, both empty on timeout. `timeout` is clamped to 45 s.
+- **`<page>` fencing** applies to every page-derived value in item details: target selector and name, the original text of a text edit, errors and ancestors. Text inside cannot close the fence (`</page>` is rewritten). The reviewer's comment and the replacement text are not fenced.
+- **Ancestors in lean details:** the spec example shows an ancestors line in lean output while also saying `detail=full` adds ancestors. Lean shows the nearest two; full shows all six plus styles and outerHTML.
+- **Wrong-secret rate limit:** a global token bucket (burst 20, one token per 3 s); over it, 429. Requests with the right secret are never limited.
+- **Origin check** runs after the secret check, so a wrong secret is always 404; a right secret with any `Origin` header is 403.
+- **MCP:** stateless, JSON responses, and `DisableLocalhostProtection`, because requests arrive through cloudflared on loopback with the tunnel's `Host` header and the SDK's DNS-rebinding guard would reject them. The secret path and the Origin check protect the endpoint instead. A fresh MCP server per request, so `ask` appears or disappears with the setting.
+- **Idle timer pause:** while any item is claimed or needs input, the limit becomes idle minutes + 2 hours from the last reviewer activity; when no item is busy any more, the countdown restarts.
+- **Tunnel readiness:** the link is shown only after a probe succeeds. The probe resolves the new hostname through `1.1.1.1` (IPv4 first) and connects to that IP, because a lookup through the system resolver before the name exists poisons macOS's DNS cache for over a minute (spike 2). The probe carries a per-session header so it doesn't count as "Agent connected".
+- **cloudflared lifetime:** on Linux cloudflared gets `Pdeathsig` so it dies with the bridge even on a crash; elsewhere the bridge stops it on every exit path.
+
+## Extension
+- **Narrow widths:** Chrome won't size a window below 500 px inner width on any OS (spike 3). Widths ≥ 500 use `chrome.windows.update`; narrower ones use `Emulation.setDeviceMetricsOverride` with `mobile: false`, so the page lays out at exactly that width. "Exact device" sets `mobile: true`, DPR and touch, where pages without a viewport meta tag lay out at 980 px as on a phone.
