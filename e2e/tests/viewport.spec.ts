@@ -73,13 +73,17 @@ test("widths the window can reach resize the window", async () => {
   await expect(label).not.toContainText("emulated");
   await page.keyboard.press("1");
   await expect.poll(async () => (await inner(page)).w).toBe(375);
-  await page.keyboard.press("4");
+  // Back to a window width from emulation (kept under 1024 px: Windows runners have a 1024×768 screen).
+  await page.keyboard.press("w");
+  const dlg = overlay(page).getByRole("dialog", { name: "Exact width" });
+  await dlg.locator("input[type=number]").fill("640");
   try {
-    await expect.poll(async () => (await inner(page)).w).toBe(1024);
+    await dlg.locator("input[type=number]").press("Enter");
+    await expect.poll(async () => (await inner(page)).w, { timeout: 10_000 }).toBe(640);
   } catch (e) {
     const win = await env.sw.evaluate(async () => (await chrome.windows.getAll()).map((w) => [w.width, w.height, w.left, w.top, w.state]));
-    const toast = await overlay(page).locator(".toast").textContent().catch(() => "");
-    throw new Error(`${(e as Error).message}\nwindows ${JSON.stringify(win)} inner ${JSON.stringify(await inner(page))} toast ${toast}`);
+    const toast = await overlay(page).locator(".toast").textContent({ timeout: 1000 }).catch(() => "");
+    throw new Error(`${(e as Error).message}\nwindows ${JSON.stringify(win)} toast ${toast}`);
   }
   await expect(label).not.toContainText("emulated");
 });

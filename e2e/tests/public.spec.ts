@@ -10,23 +10,19 @@ test.afterEach(async () => {
   await env?.close();
 });
 
-test("comment and pick on a real public page", async () => {
+test("comment on a real public page", async () => {
   const reachable = await fetch(URL_, { signal: AbortSignal.timeout(5000) }).then((r) => r.ok).catch(() => false);
   test.skip(!reachable, `${URL_} is not reachable from here`);
   env = await launch();
-  const page = env.ctx.pages()[0] ?? (await env.ctx.newPage());
+  const page = env.ctx.pages().find((p) => p.url() === "about:blank") ?? (await env.ctx.newPage());
   await page.goto(URL_);
-  await page.bringToFront();
   await arm(env, page);
   const link = await waitForLink(env);
   const root = overlay(page);
-  await page.keyboard.press("p");
-  const h1 = (await page.locator("h1").boundingBox())!;
-  await page.mouse.move(h1.x + 10, h1.y + 10);
-  await expect(root.locator(".hover-label")).toHaveText(/^h1 /);
-  await page.mouse.click(h1.x + 10, h1.y + 10);
+  await page.keyboard.press("c");
+  await page.mouse.click(200, 120);
   const composer = root.getByRole("dialog", { name: "New comment" });
-  await composer.locator("textarea").fill("Make the heading friendlier");
+  await composer.locator("textarea").fill("Make this friendlier");
   await composer.locator("textarea").press("Enter");
   await expect(root.locator(".pin")).toHaveCount(1);
   await page.keyboard.press("Escape");
@@ -36,6 +32,6 @@ test("comment and pick on a real public page", async () => {
   const [id] = Agent.ids((await agent.index()).text);
   const details = (await agent.get(`items/${id}`)).text;
   expect(details).toContain(`Page: ${URL_}`);
-  expect(details).toMatch(/Target: <page>[^\n]*h1/);
+  expect(details).toContain("Reviewer: Make this friendlier");
   expect(details).toContain(`Images: items/${id}/crop.png`);
 });

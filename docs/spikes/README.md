@@ -29,7 +29,7 @@ Harness: `code/tunnel` starts a loopback server, runs `cloudflared tunnel --no-a
 | | Linux | macOS | Windows |
 |---|---|---|---|
 | URL printed | 3.3 s | 2.8–3.8 s | 2.9–3.6 s |
-| Reachable from the same machine | 6.7 s | 6.5 s with direct DNS probe (63 s+ and failing without) | 9 s |
+| Reachable from the same machine | 6.7 s | 6.5 s with direct DNS probe (63 s+ and failing without) | 9.6 s with the IPv4-first probe |
 | 45 s long-poll through the tunnel | 200 | 200 | 200 |
 | After cloudflared stops | 502 | 502 | 502 |
 
