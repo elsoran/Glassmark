@@ -1,0 +1,9 @@
+{
+  "v": 1,
+  "type": "hello",
+  "id": "c1",
+  "payload": {
+    "version": "0.1.0",
+    "check": true
+  }
+}

@@ -63,6 +63,22 @@ export function serveFixtures(): Promise<{ url: string; close: () => void }> {
   }));
 }
 
+/** Remove the native host registration (Windows keeps it in the registry, shared between runs). */
+export function unregister(udd: string): void {
+  fs.rmSync(path.join(udd, "NativeMessagingHosts"), { recursive: true, force: true });
+  if (process.platform === "win32") {
+    try {
+      execFileSync("reg", ["delete", `HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\${HOST}`, "/f"], { stdio: "ignore" });
+    } catch {
+      /* not there */
+    }
+  }
+}
+
+export function registerHost(env: Env): void {
+  register(env.udd, buildAll().bridge);
+}
+
 function register(udd: string, bridge: string, extensionId = EXTENSION_ID): void {
   const manifest = JSON.stringify({ name: HOST, description: "Glassmark bridge (test)", path: bridge, type: "stdio", allowed_origins: [`chrome-extension://${extensionId}/`] });
   const dir = path.join(udd, "NativeMessagingHosts");
@@ -75,11 +91,12 @@ function register(udd: string, bridge: string, extensionId = EXTENSION_ID): void
   }
 }
 
-export async function launch(opts: { extensionId?: string; settings?: Record<string, unknown>; env?: Record<string, string> } = {}): Promise<Env> {
+export async function launch(opts: { extensionId?: string; settings?: Record<string, unknown>; env?: Record<string, string>; register?: boolean } = {}): Promise<Env> {
   const { bridge, stub, ext } = buildAll();
   const udd = fs.mkdtempSync(path.join(os.tmpdir(), "gm-udd-"));
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "gm-home-"));
-  register(udd, bridge, opts.extensionId);
+  if (opts.register === false) unregister(udd);
+  else register(udd, bridge, opts.extensionId);
   const fixtures = await serveFixtures();
   const ctx = await chromium.launchPersistentContext(udd, {
     executablePath: process.env.CHROME || undefined,
@@ -98,7 +115,8 @@ export async function launch(opts: { extensionId?: string; settings?: Record<str
   let [sw] = ctx.serviceWorkers();
   sw ??= await ctx.waitForEvent("serviceworker");
   if (opts.settings) {
-    await sw.evaluate((s) => chrome.storage.local.set({ settings: s }), opts.settings);
+    // Through the service worker, so its in-memory settings change too.
+    await sw.evaluate((s) => (self as unknown as { glassmarkTest: { settings(p: object): Promise<void> } }).glassmarkTest.settings(s), opts.settings);
   }
   return {
     ctx,

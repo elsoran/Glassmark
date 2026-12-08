@@ -40,7 +40,7 @@ func sameJSON(t *testing.T, fixture []byte, v any) {
 
 func payloadFor(dir, name string) any {
 	switch dir + "/" + strings.TrimSuffix(name, ".json") {
-	case "ext-to-bridge/hello":
+	case "ext-to-bridge/hello", "ext-to-bridge/hello.check":
 		return &HelloPayload{}
 	case "ext-to-bridge/item.upsert", "bridge-to-ext/item.update":
 		return &item.Item{}

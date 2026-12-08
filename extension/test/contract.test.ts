@@ -19,7 +19,7 @@ const ERR = keys<CapturedError>()(["type", "message", "source", "status", "at"] 
 const MSG = keys<ThreadMessage>()(["author", "agent", "body", "kind", "choices", "at"] as const);
 const SESSION = keys<SessionState>()(["sessionId", "link", "prompt", "tunnel", "tunnelError", "localOnly", "agentConnected", "deadLinks", "ended", "reason"] as const);
 const SETTINGS = keys<BridgeSettings>()(["idleMinutes", "allowQuestions", "localOnly", "retentionDays"] as const);
-const HELLO = keys<Requests["hello"]>()(["version", "settings"] as const);
+const HELLO = keys<Requests["hello"]>()(["version", "settings", "check"] as const);
 const SEND = keys<Requests["item.send"]>()(["ids"] as const);
 const BLOB = keys<Requests["blob.put"]>()(["name", "data"] as const);
 const THREAD = keys<Requests["thread.append"]>()(["id", "body"] as const);
@@ -47,6 +47,10 @@ describe("protocol fixtures", () => {
     "ext-to-bridge/hello.json": (p) => {
       only(p, HELLO, "hello");
       only(p.settings as Record<string, unknown>, SETTINGS, "settings");
+    },
+    "ext-to-bridge/hello.check.json": (p) => {
+      only(p, HELLO, "hello");
+      expect(p.check).toBe(true);
     },
     "ext-to-bridge/item.upsert.json": checkItem,
     "ext-to-bridge/item.send.json": (p) => only(p, SEND, "item.send"),

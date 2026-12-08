@@ -34,3 +34,6 @@ Choices made where the spec is silent, and why. Newest last.
 - **Debugger permission prompt:** Chrome grants optional permissions only from a click on an extension page, and a key press in the page doesn't count. The first narrow width opens a small Glassmark window with an Allow button; the width is applied once it's granted.
 - **Exact device** uses pixel ratio 3 up to 480 px wide and 2 above, with touch and mobile layout. Screenshots of an emulated tab use `Page.captureScreenshot`, because `captureVisibleTab` shows the whole window rather than the emulated viewport.
 - **Restore (`0`)** returns the window to its size before the first viewport change in that window and ends emulation. Disarming also ends emulation.
+- **App check without a session:** the Welcome page sends `hello` with `check: true`; the bridge replies with its version and exits, so detection every 2 seconds never opens a tunnel.
+- **`clipboardWrite` permission:** the offscreen document's copy fails without it (verified in Chrome 158), so the prompt couldn't be copied on session start. Chrome shows "Modify data you copy and paste" at install.
+- **Idle auto-close** is tested in the bridge's Go tests with a fast clock; the e2e suite covers the other triggers, because the shortest idle setting is 2 minutes.

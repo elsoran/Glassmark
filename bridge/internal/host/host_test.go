@@ -1,6 +1,7 @@
 package host
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -272,4 +273,23 @@ func TestRejectsUnknownAndBadMessages(t *testing.T) {
 	}
 	h.toHost.Close()
 	<-h.done
+}
+
+func TestCheckHelloRepliesWithoutSession(t *testing.T) {
+	inR, inW := io.Pipe()
+	var out bytes.Buffer
+	home := t.TempDir()
+	go nm.NewWriter(inW).Send("hello", "c1", map[string]any{"version": "test", "check": true})
+	reason, err := Run(context.Background(), Config{Home: home, AllowedOrigins: []string{origin}, Origin: origin, In: inR, Out: &out,
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Version: "test"})
+	if err != nil || reason != "check" {
+		t.Fatalf("reason %q, err %v", reason, err)
+	}
+	e, err := nm.NewReader(&out).Read()
+	if err != nil || e.Type != "hello" || e.ID != "c1" || !strings.Contains(string(e.Payload), `"ok":true`) {
+		t.Fatalf("reply %+v %v", e, err)
+	}
+	if _, err := os.Stat(RuntimePath(home)); !os.IsNotExist(err) {
+		t.Fatalf("a check must not start a session (control file: %v)", err)
+	}
 }

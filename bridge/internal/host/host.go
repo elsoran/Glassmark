@@ -75,7 +75,9 @@ func Prompt(link string) string {
 type (
 	HelloPayload struct {
 		Version  string            `json:"version"`
-		Settings *session.Settings `json:"settings"`
+		Settings *session.Settings `json:"settings,omitempty"`
+		// Check only asks whether the app is installed: reply and exit, no session.
+		Check bool `json:"check,omitempty"`
 	}
 	SendPayload struct {
 		IDs []string `json:"ids"`
@@ -191,6 +193,10 @@ func (b *bridge) run(ctx context.Context) (string, error) {
 	}
 	var hello HelloPayload
 	json.Unmarshal(first.Payload, &hello)
+	if hello.Check {
+		b.send("hello", first.ID, map[string]any{"ok": true, "version": b.cfg.Version})
+		return "check", nil
+	}
 	settings := session.DefaultSettings()
 	if hello.Settings != nil {
 		settings = *hello.Settings
