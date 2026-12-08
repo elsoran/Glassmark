@@ -94,7 +94,7 @@ test("password fields are redacted in screenshots", async () => {
     const load = (src: string) => new Promise<HTMLImageElement>((r, j) => { const i = new Image(); i.onload = () => r(i); i.onerror = () => j(new Error("bad image")); i.src = src; });
     const a = await load(`data:image/png;base64,${b64}`);
     const p = await load(`data:image/png;base64,${plainB64}`);
-    const k = a.naturalHeight / 400; // the crop is clamped at the left edge, so use its height
+    const k = devicePixelRatio; // image px per CSS px (zoom is 1); the crop may be trimmed at any edge
     const c = document.createElement("canvas");
     c.width = p.naturalWidth;
     c.height = p.naturalHeight;
