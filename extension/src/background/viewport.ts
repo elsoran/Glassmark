@@ -120,14 +120,46 @@ async function measure(tabId: number): Promise<Inner | null> {
   }
 }
 
-async function resizeWindow(windowId: number, inner: Inner, cur: Inner): Promise<void> {
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Wait until the window reports `state`, up to about a second. */
+async function waitForState(windowId: number, state: string): Promise<void> {
+  for (let i = 0; i < 10; i++) {
+    if ((await chrome.windows.get(windowId)).state === state) break;
+    await sleep(100);
+  }
+}
+
+/**
+ * Size the window so the page's inner size is `inner`. A maximized,
+ * fullscreen or minimized window is restored first; Windows applies that
+ * restore asynchronously and drops a size change made before it finishes,
+ * so wait for it. The frame (outer − inner) is measured from the page and
+ * the result is checked, with up to two corrections (side panels, scrollbars
+ * and OS borders all change the frame).
+ */
+async function resizeWindow(windowId: number, tabId: number, inner: Inner, cur: Inner): Promise<Inner> {
   const win = await chrome.windows.get(windowId);
-  if (win.state && win.state !== "normal") await chrome.windows.update(windowId, { state: "normal" });
-  const w = await chrome.windows.get(windowId);
-  await chrome.windows.update(windowId, {
-    width: inner.width + frame(w.width ?? cur.width, cur.width),
-    height: inner.height + frame(w.height ?? cur.height, cur.height),
-  });
+  if (win.state && win.state !== "normal") {
+    await chrome.windows.update(windowId, { state: "normal" });
+    await waitForState(windowId, "normal");
+    await sleep(150);
+  }
+  let now = (await measure(tabId)) ?? cur;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const w = await chrome.windows.get(windowId);
+    await chrome.windows.update(windowId, {
+      width: inner.width + frame(w.width ?? now.width, now.width),
+      height: inner.height + frame(w.height ?? now.height, now.height),
+    });
+    await sleep(150);
+    now = (await measure(tabId)) ?? inner;
+    if (Math.abs(now.width - inner.width) <= 1 && Math.abs(now.height - inner.height) <= 1) return now;
+  }
+  if (Math.abs(now.width - inner.width) > 1) {
+    throw new Error(`the window stayed ${now.width} px wide (asked for ${inner.width})`);
+  }
+  return now;
 }
 
 /**
@@ -151,8 +183,8 @@ export async function viewportOp(
   if (!em) windowInner.set(windowId, { ...op.inner });
   if (!original.has(windowId)) original.set(windowId, { ...(windowInner.get(windowId) ?? op.inner) });
   const sizeWindow = async (to: Inner) => {
-    await resizeWindow(windowId, to, windowInner.get(windowId) ?? op.inner);
-    windowInner.set(windowId, { ...to });
+    const got = await resizeWindow(windowId, tabId, to, windowInner.get(windowId) ?? op.inner);
+    windowInner.set(windowId, { ...got });
   };
   try {
     if (t === "restore") {
