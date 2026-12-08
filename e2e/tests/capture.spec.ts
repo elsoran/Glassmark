@@ -88,7 +88,7 @@ test("password fields are redacted in screenshots", async () => {
   const agent = new Agent(link);
   const [id] = Agent.ids((await agent.index()).text);
   const shot = Buffer.from(await (await fetch(`${link}items/${id}/crop.png`)).arrayBuffer());
-  if (process.env.E2E_DUMP) (await import("node:fs")).writeFileSync(process.env.E2E_DUMP, shot);
+  await test.info().attach("crop.png", { body: shot, contentType: "image/png" });
   // The crop is 600×400 around (250,280), clamped to x ≥ 0 → (0,80) 550×400; the field sits at (100,220) in it.
   const cropped = await page.evaluate(async ({ b64, plainB64 }) => {
     const load = (src: string) => new Promise<HTMLImageElement>((r, j) => { const i = new Image(); i.onload = () => r(i); i.onerror = () => j(new Error("bad image")); i.src = src; });
@@ -108,6 +108,7 @@ test("password fields are redacted in screenshots", async () => {
     const dark = (d: Uint8ClampedArray) => { let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] < 80 && d[i + 1] < 80 && d[i + 2] < 80) n++; return n; };
     return { redacted: dark(got), plain: dark(want) };
   }, { b64: shot.toString("base64"), plainB64: plain.toString("base64") });
+  await test.info().attach("plain.png", { body: plain, contentType: "image/png" });
   expect(cropped.plain).toBeGreaterThan(50);
   expect(cropped.redacted).toBeLessThan(cropped.plain / 4);
 });
