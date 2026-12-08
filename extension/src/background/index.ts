@@ -7,6 +7,7 @@ import type { Item } from "../shared/item";
 import type { Broadcast, Request, Snapshot, AppStatus } from "../shared/messages";
 import type { SessionState } from "../shared/protocol";
 import { bridgeSettings, errorCaptureOn, withDefaults, type Settings } from "../shared/settings";
+import { panelAllowed } from "../shared/panel";
 
 const VERSION = chrome.runtime.getManifest().version;
 
@@ -81,18 +82,18 @@ function onSession(state: SessionState | null): void {
     lastPromptSession = state.sessionId;
     if (settings.copyPromptOnStart) {
       copyText(state.prompt).then((ok) => {
-        broadcast({ t: "toast", text: ok ? "Agent prompt copied: paste it to your agent" : "Session ready: copy the agent prompt from the side panel" });
+        broadcast({ t: "toast", text: ok ? "Agent prompt copied" : "Session ready" });
       });
     }
   } else if ((state.deadLinks?.length ?? 0) > 0) {
     // The tunnel came back with a new address.
-    broadcast({ t: "toast", text: "The link changed: copy the new agent prompt from the side panel" });
+    broadcast({ t: "toast", text: "Link changed: copy the new agent prompt" });
   }
 }
 
 function endSession(): void {
   bridge.disconnect("ended");
-  broadcast({ t: "toast", text: "Session ended. The link no longer works." });
+  broadcast({ t: "toast", text: "Session ended" });
 }
 
 // Keepalive: tells the bridge whether the reviewer was active since last time.
@@ -176,7 +177,15 @@ async function disarm(tabId: number): Promise<void> {
   chrome.tabs.sendMessage(tabId, { t: "disarm" } satisfies Broadcast).catch(() => {});
   armed.delete(tabId);
   await persistArmed();
+  await dropPanelToken(tabId);
   updateBadge();
+}
+
+async function dropPanelToken(tabId: number): Promise<void> {
+  const tokens = await panelTokens();
+  if (!(tabId in tokens)) return;
+  delete tokens[tabId];
+  await chrome.storage.session.set({ panelTokens: tokens });
 }
 
 async function toggleArm(tab: chrome.tabs.Tab): Promise<void> {
@@ -187,6 +196,7 @@ async function toggleArm(tab: chrome.tabs.Tab): Promise<void> {
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   if (armed.delete(tabId)) persistArmed();
+  dropPanelToken(tabId);
 });
 
 // After a reload or same-tab navigation, re-arm if we still may inject.
@@ -313,9 +323,70 @@ function notifyQuestion(item: Item): void {
 
 chrome.notifications?.onClicked.addListener(async (nid) => {
   if (!nid.startsWith("q-")) return;
-  const w = await chrome.windows.getLastFocused();
-  if (w.id !== undefined) chrome.sidePanel.open({ windowId: w.id }).catch(() => {});
+  await armedReady;
+  const item = items.get(nid.slice(2));
+  if (item) await showQuestion(item);
 });
+
+// ---------- panel (in-page slide-over) ----------
+
+/** Tabs whose overlay should open the panel as soon as it starts. */
+const panelPending = new Set<number>();
+
+/** Tokens the overlays registered for their panel frames, by tab (spec 5.4). */
+async function panelTokens(): Promise<Record<string, string>> {
+  return ((await chrome.storage.session.get("panelTokens")).panelTokens as Record<string, string> | undefined) ?? {};
+}
+
+/** Open the panel on a tab: tell its overlay, or arm the tab and open it on start. */
+async function openPanelOn(tab: chrome.tabs.Tab): Promise<boolean> {
+  if (tab.id === undefined) return false;
+  if (armed.has(tab.id)) {
+    return chrome.tabs.sendMessage(tab.id, { t: "panel", open: true } satisfies Broadcast).then(
+      () => true,
+      () => false,
+    );
+  }
+  panelPending.add(tab.id);
+  await arm(tab);
+  if (armed.has(tab.id)) return true;
+  panelPending.delete(tab.id);
+  return false;
+}
+
+/** A question notification was clicked: show the item's site with the panel open. */
+async function showQuestion(item: Item): Promise<void> {
+  const tabs = await chrome.tabs.query({});
+  const onSite = tabs.filter((t) => originOf(t.url) === item.site);
+  let tab = onSite.find((t) => t.id !== undefined && armed.has(t.id)) ?? onSite[0];
+  if (!tab) {
+    tab = await chrome.tabs.create({ url: item.url });
+  } else if (tab.id !== undefined) {
+    await chrome.tabs.update(tab.id, { active: true });
+    if (tab.windowId !== undefined) await chrome.windows.update(tab.windowId, { focused: true });
+  }
+  if (tab.id === undefined) return;
+  if (tab.status !== "complete") await loaded(tab.id);
+  if (await openPanelOn(tab)) {
+    chrome.tabs.sendMessage(tab.id, { t: "focusItem", id: item.id } satisfies Broadcast).catch(() => {});
+    return;
+  }
+  // No access to the page (not armed, no host permission): show the panel as a tab.
+  await chrome.tabs.create({ url: chrome.runtime.getURL(`sidepanel/index.html?tab=${tab.id}`), windowId: tab.windowId });
+}
+
+function loaded(tabId: number): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      chrome.tabs.onUpdated.removeListener(onUpd);
+      clearTimeout(timer);
+      resolve();
+    };
+    const onUpd = (id: number, info: chrome.tabs.OnUpdatedInfo) => id === tabId && info.status === "complete" && done();
+    const timer = setTimeout(done, 15000);
+    chrome.tabs.onUpdated.addListener(onUpd);
+  });
+}
 
 // ---------- clipboard (offscreen document) ----------
 
@@ -337,11 +408,14 @@ async function copyText(text: string): Promise<boolean> {
 
 chrome.runtime.onInstalled.addListener((d) => {
   if (d.reason === "install") chrome.tabs.create({ url: chrome.runtime.getURL("welcome/index.html") });
-  chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false }).catch(() => {});
 });
 
-chrome.action.onClicked.addListener((tab) => {
-  toggleArm(tab);
+// The toolbar icon arms the tab; on an armed tab it opens or closes the panel.
+// Alt+Shift+G (and the panel's "Turn off") disarm.
+chrome.action.onClicked.addListener(async (tab) => {
+  await armedReady;
+  if (tab.id !== undefined && armed.has(tab.id)) chrome.tabs.sendMessage(tab.id, { t: "panel" } satisfies Broadcast).catch(() => {});
+  else await arm(tab);
 });
 
 chrome.commands.onCommand.addListener(async (command, tab) => {
@@ -353,26 +427,8 @@ chrome.commands.onCommand.addListener(async (command, tab) => {
   if (command === "end-session") endSession();
 });
 
-/** Open the side panel. Call without awaiting anything first (user gesture). */
-function openPanel(windowId: number | undefined): Promise<{ error?: string }> {
-  if (windowId === undefined) return Promise.resolve({ error: "no window" });
-  return chrome.sidePanel.open({ windowId }).then(
-    () => ({}),
-    (e) => {
-      console.warn("glassmark: side panel did not open", e);
-      return { error: String(e) };
-    },
-  );
-}
-
 chrome.runtime.onMessage.addListener((msg: Request & { t: string }, sender, respond) => {
   if ((msg.t as string) === "offscreen-copy") return false;
-  if (msg.t === "openPanel") {
-    // sidePanel.open() needs the click's user gesture, which ends at the first
-    // await, so it must be called before anything else here.
-    openPanel(sender.tab?.windowId).then(respond);
-    return true;
-  }
   handle(msg, sender).then(respond, (e) => respond({ error: String(e) }));
   return true;
 });
@@ -396,7 +452,8 @@ async function handle(msg: Request, sender: chrome.runtime.MessageSender): Promi
         await persistArmed();
         startSession();
       }
-      return { arm: on };
+      const panel = panelPending.delete(tab.id);
+      return { arm: on, panel };
     }
     case "items":
       return itemsFor(msg.site);
@@ -447,6 +504,22 @@ async function handle(msg: Request, sender: chrome.runtime.MessageSender): Promi
       await arm(tab);
       return {};
     }
+    case "panelToken": {
+      // The overlay registers its panel frame's token; only that frame renders.
+      const tabId = sender.tab?.id;
+      if (tabId === undefined || !armed.has(tabId)) return { error: "not armed" };
+      const tokens = await panelTokens();
+      await chrome.storage.session.set({ panelTokens: { ...tokens, [tabId]: msg.token } });
+      return { tabId };
+    }
+    case "panelCheck": {
+      const p = { tabId: msg.tabId, token: msg.token, framed: msg.framed };
+      const tokens = await panelTokens();
+      return { ok: panelAllowed(p, p.tabId === null ? undefined : tokens[p.tabId]) };
+    }
+    case "disarmTab":
+      await disarm(msg.tabId);
+      return {};
     case "focusItem":
       chrome.tabs.sendMessage(msg.tabId, { t: "focusItem", id: msg.id } satisfies Broadcast).catch(() => {});
       return {};

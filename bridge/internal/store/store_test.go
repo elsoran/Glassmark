@@ -24,7 +24,7 @@ func open(t *testing.T) *Store {
 
 func TestUpsertKeepsBridgeOwnedFields(t *testing.T) {
 	s := open(t)
-	if _, err := s.Upsert(&item.Item{ID: id1, Kind: "comment", Status: item.Sent, Site: "http://a"}); err != nil {
+	if _, err := s.Upsert(&item.Item{ID: id1, Kind: "comment", Status: item.Sent, Comment: "x", Site: "http://a"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Update(id1, func(it *item.Item) error {
@@ -35,7 +35,7 @@ func TestUpsertKeepsBridgeOwnedFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The extension cannot wipe the thread or move a claimed item back to draft.
-	_, err := s.Upsert(&item.Item{ID: id1, Kind: "comment", Status: item.Draft, Site: "http://a"})
+	_, err := s.Upsert(&item.Item{ID: id1, Kind: "comment", Status: item.Draft, Comment: "x", Site: "http://a"})
 	if !errors.Is(err, ErrTransition) {
 		t.Fatalf("want ErrTransition, got %v", err)
 	}
@@ -50,7 +50,7 @@ func TestUpsertKeepsBridgeOwnedFields(t *testing.T) {
 
 func TestNewItemMustBeDraftOrSent(t *testing.T) {
 	s := open(t)
-	_, err := s.Upsert(&item.Item{ID: id1, Kind: "comment", Status: item.Resolved})
+	_, err := s.Upsert(&item.Item{ID: id1, Kind: "comment", Status: item.Resolved, Comment: "x"})
 	if !errors.Is(err, ErrTransition) {
 		t.Fatalf("want ErrTransition, got %v", err)
 	}
@@ -58,9 +58,9 @@ func TestNewItemMustBeDraftOrSent(t *testing.T) {
 
 func TestListFilter(t *testing.T) {
 	s := open(t)
-	s.Upsert(&item.Item{ID: id1, Kind: "comment", Status: item.Sent, Site: "http://a"})
-	s.Upsert(&item.Item{ID: "01JF8Q7Z3K4M5N6P7Q8R9S0T1W", Kind: "pick", Status: item.Draft, Site: "http://a"})
-	s.Upsert(&item.Item{ID: "01JF8Q7Z3K4M5N6P7Q8R9S0T1X", Kind: "pick", Status: item.Sent, Site: "http://b"})
+	s.Upsert(&item.Item{ID: id1, Kind: "comment", Status: item.Sent, Comment: "x", Site: "http://a"})
+	s.Upsert(&item.Item{ID: "01JF8Q7Z3K4M5N6P7Q8R9S0T1W", Kind: "pick", Status: item.Draft, Comment: "x", Site: "http://a"})
+	s.Upsert(&item.Item{ID: "01JF8Q7Z3K4M5N6P7Q8R9S0T1X", Kind: "pick", Status: item.Sent, Comment: "x", Site: "http://b"})
 	open, _ := s.List(Filter{Statuses: OpenStatuses})
 	if len(open) != 2 {
 		t.Fatalf("open = %d", len(open))
@@ -95,7 +95,7 @@ func TestPurge(t *testing.T) {
 	s := open(t)
 	name := id1 + "-crop.png"
 	s.PutBlob(name, append(pngMagic, 1))
-	s.Upsert(&item.Item{ID: id1, Kind: "comment", Status: item.Sent, Screenshots: []item.Screenshot{{Role: "crop", Blob: name}}})
+	s.Upsert(&item.Item{ID: id1, Kind: "comment", Status: item.Sent, Comment: "x", Screenshots: []item.Screenshot{{Role: "crop", Blob: name}}})
 	s.Update(id1, func(it *item.Item) error { it.Status = item.Resolved; return nil })
 	// Backdate.
 	s.db.Exec(`UPDATE items SET updated_at = '2000-01-01T00:00:00.000Z'`)

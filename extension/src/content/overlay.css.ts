@@ -16,13 +16,9 @@ export const overlayCSS = /* css */ `
 }
 .toolbar .sep { width: 1px; align-self: stretch; margin: 4px 4px; background: var(--edge); }
 .toolbar .btn { border-radius: 999px; min-width: 30px; }
+.toolbar .btn.icon { padding: 0; width: 32px; justify-content: center; }
+.toolbar .btn.icon svg { display: block; }
 .toolbar .label { padding: 0 6px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.live {
-  display: inline-flex; align-items: center; gap: 6px; padding: 0 4px 0 10px; height: 28px;
-  border-radius: 999px; background: color-mix(in srgb, var(--resolved) 18%, transparent);
-}
-.live .dot { background: var(--resolved); box-shadow: 0 0 8px var(--resolved); }
-.live .btn { min-height: 22px; min-width: 22px; padding: 0 6px; }
 .status-dot { background: var(--muted); }
 
 .pins { position: fixed; inset: 0; }
@@ -92,6 +88,7 @@ export const overlayCSS = /* css */ `
 .ink { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .ink line, .ink polyline { fill: none; }
 .blur { fill: rgba(127,127,127,0.35); stroke: var(--accent); stroke-width: 2; stroke-dasharray: 6 4; }
+[data-capturing] .blur { visibility: hidden; }
 .draw-hint {
   position: fixed; left: 50%; top: 14px; transform: translateX(-50%);
   display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 999px; pointer-events: auto;

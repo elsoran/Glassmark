@@ -60,8 +60,12 @@ npx playwright test            # on headless Linux: xvfb-run -a npx playwright t
 The e2e suite builds the bridge and an e2e build of the extension, registers the
 bridge with a temporary browser profile, and uses `tunnelstub` instead of
 Cloudflare. Set `E2E_SKIP_BUILD=1` to reuse an existing build and `HEADED=1` to
-watch. Tests that need the public internet skip themselves when offline. CI runs
-the bridge and e2e jobs on Linux, macOS and Windows.
+watch. Tests that need the public internet skip themselves when offline.
+
+Actions minutes are limited, so run these checks locally before pushing. CI runs
+on pull requests to main that change code, on Linux only; the macOS and Windows
+runs are started by hand before a release (`gh workflow run ci --ref main`).
+Pushes to main and docs-only changes don't run CI.
 
 ## Rules
 

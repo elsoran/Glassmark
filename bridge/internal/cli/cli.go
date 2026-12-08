@@ -25,6 +25,7 @@ import (
 	"github.com/elsoran/glassmark/bridge/internal/host"
 	"github.com/elsoran/glassmark/bridge/internal/install"
 	"github.com/elsoran/glassmark/bridge/internal/tunnel"
+	"github.com/elsoran/glassmark/bridge/internal/update"
 )
 
 // Set at build time with -ldflags.
@@ -99,6 +100,8 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return installCmd(args[1:], stdout, stderr)
 	case "uninstall":
 		return uninstall(args[1:], stdin, stdout, stderr)
+	case "update":
+		return updateCmd(stdout, stderr)
 	case "version", "--version", "-v":
 		fmt.Fprintln(stdout, "glassmark", Version)
 		return 0
@@ -117,6 +120,7 @@ func usage(w io.Writer) {
   glassmark status      show the current review session
   glassmark quit        end the current review session
   glassmark doctor      check the installation
+  glassmark update      install the latest release
   glassmark uninstall   remove the app, its data and browser registrations
   glassmark version
 `)
@@ -132,6 +136,11 @@ func runHost(origin string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	cfg := host.Config{Home: Home(), Cloudflared: cloudflared(), AllowedOrigins: allowed, Origin: origin,
 		In: stdin, Out: stdout, Log: log, Version: Version}
+	cfg.CheckUpdate = func(ctx context.Context) *update.Release {
+		cleanupOld()
+		c := &http.Client{Timeout: 15 * time.Second}
+		return update.Check(ctx, c, Home(), Version, time.Now())
+	}
 	if os.Getenv("GLASSMARK_TUNNEL_STUB") == "1" {
 		cfg.TunnelPattern = tunnel.StubURL
 		cfg.Probe = func(ctx context.Context, base string) error { return nil }
@@ -349,4 +358,69 @@ func uninstall(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintln(stdout, "Glassmark app removed. Remove the browser extension from the browser's extensions page.")
 	return 0
+}
+
+func updateCmd(stdout, stderr io.Writer) int {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	c := &http.Client{Timeout: 2 * time.Minute}
+	cleanupOld()
+	rel, err := update.Latest(ctx, c)
+	if err != nil {
+		fmt.Fprintln(stderr, "Couldn't check for updates:", err)
+		return 1
+	}
+	if !update.Newer(Version, rel.Version) {
+		fmt.Fprintf(stdout, "Glassmark %s is up to date.\n", Version)
+		return 0
+	}
+	fmt.Fprintf(stdout, "Updating Glassmark %s to %s...\n", Version, rel.Version)
+	tmp, err := os.MkdirTemp("", "glassmark-update-")
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	defer os.RemoveAll(tmp)
+	base := update.DownloadBase(rel.Version)
+	bin := self()
+	script, err := update.Prepare(ctx, c, base, filepath.Join(filepath.Dir(bin), update.AllowedSigners), tmp)
+	if err != nil {
+		fmt.Fprintln(stderr, "Update stopped:", err)
+		return 1
+	}
+	// The running app and cloudflared hold their files open on Windows.
+	if resp, err := control("POST", "/quit"); err == nil {
+		resp.Body.Close()
+		time.Sleep(500 * time.Millisecond)
+	}
+	moved := moveAsideSelf(bin)
+	cmd := update.Command(ctx, script, base)
+	cmd.Stdout, cmd.Stderr = stdout, stderr
+	if err := cmd.Run(); err != nil {
+		if moved {
+			if _, serr := os.Stat(bin); serr != nil {
+				os.Rename(bin+".old", bin)
+			}
+		}
+		fmt.Fprintln(stderr, "The install script failed:", err)
+		return 1
+	}
+	fmt.Fprintf(stdout, "Updated to %s. If you loaded the extension unpacked, get the new extension from %s and reload it.\n", rel.Version, rel.URL)
+	return 0
+}
+
+// moveAsideSelf renames the running executable on Windows, where it can't be
+// replaced while it runs. The old copy is removed on a later start.
+func moveAsideSelf(bin string) bool {
+	if runtime.GOOS != "windows" {
+		return false
+	}
+	os.Remove(bin + ".old")
+	return os.Rename(bin, bin+".old") == nil
+}
+
+func cleanupOld() {
+	if runtime.GOOS == "windows" {
+		os.Remove(self() + ".old")
+	}
 }

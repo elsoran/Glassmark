@@ -1,12 +1,12 @@
 name: spikes
+# Early experiments, not the product: run by hand only (it also ran on every tag push).
 on:
   workflow_dispatch:
-  push:
-    paths: ["docs/spikes/code/**", ".github/workflows/spikes.yml"]
 permissions:
   contents: read
 jobs:
   spike:
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:

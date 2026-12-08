@@ -28,6 +28,7 @@ import (
 	"github.com/elsoran/glassmark/bridge/internal/session"
 	"github.com/elsoran/glassmark/bridge/internal/store"
 	"github.com/elsoran/glassmark/bridge/internal/tunnel"
+	"github.com/elsoran/glassmark/bridge/internal/update"
 )
 
 // Config for one run.
@@ -48,6 +49,8 @@ type Config struct {
 	IdleTick time.Duration
 	// Now overrides the clock for the idle timer (tests).
 	Now func() time.Time
+	// CheckUpdate looks for a newer release once a session has started; nil skips it.
+	CheckUpdate func(ctx context.Context) *update.Release
 }
 
 var ErrOrigin = errors.New("caller is not the Glassmark extension")
@@ -64,6 +67,8 @@ type State struct {
 	DeadLinks      []string `json:"deadLinks,omitempty"`
 	Ended          bool     `json:"ended"`
 	Reason         string   `json:"reason,omitempty"`
+	// Update names a newer release, when one is out.
+	Update *update.Release `json:"update,omitempty"`
 }
 
 // Prompt is the agent prompt the extension copies.
@@ -115,8 +120,9 @@ type bridge struct {
 	port  int
 	probe string
 
-	mu    sync.Mutex
-	state State
+	mu     sync.Mutex
+	state  State
+	update *update.Release
 
 	end     chan string
 	endOnce sync.Once
@@ -175,6 +181,7 @@ func (b *bridge) send(typ, id string, payload any) {
 func (b *bridge) setState(fn func(*State)) {
 	b.mu.Lock()
 	fn(&b.state)
+	b.state.Update = b.update
 	s := b.state
 	s.DeadLinks = append([]string(nil), s.DeadLinks...)
 	b.mu.Unlock()
@@ -244,6 +251,16 @@ func (b *bridge) run(ctx context.Context) (string, error) {
 		go func() {
 			defer close(tunnelDone)
 			b.runTunnel(tctx)
+		}()
+	}
+	if b.cfg.CheckUpdate != nil {
+		go func() {
+			if rel := b.cfg.CheckUpdate(ctx); rel != nil {
+				b.mu.Lock()
+				b.update = rel
+				b.mu.Unlock()
+				b.setState(func(*State) {})
+			}
 		}()
 	}
 	// Send every item the side panel may list.

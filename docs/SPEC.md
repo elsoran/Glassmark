@@ -11,7 +11,7 @@ Glassmark is a browser extension for reviewing any live website (localhost, stag
 Work happens in **review sessions**: the reviewer marks up a site, presses Send, and gets one **handoff link** (a temporary public HTTPS address from a Cloudflare quick tunnel). They give that link to any agent, anywhere: on the same computer, on a remote machine over SSH, or in a cloud sandbox. The agent reads the link with `curl` or its fetch tool and follows the instructions there. When the session ends, the tunnel and the bridge shut down. Nothing runs in the background between sessions.
 
 Components:
-- **Extension** (Chrome MV3; also Edge, Brave and other Chromium browsers): modes, overlay UI, screenshots, viewport control, error capture, side panel.
+- **Extension** (Chrome MV3; also Edge, Brave and other Chromium browsers): modes, overlay UI, screenshots, viewport control, error capture, the panel.
 - **Bridge** (single native binary written in Go; no Node or other runtime needed): native messaging host started by the extension; stores items; serves the session's agent API (plain HTTP + an MCP endpoint) on `127.0.0.1`; runs the Cloudflare quick tunnel that publishes it.
 
 ## 2. Repository layout
@@ -29,23 +29,24 @@ docs/        SPEC.md (this file), DECISIONS.md (choices made during the build), 
 
 ### 3.1 Setup (target: under two minutes, no Node)
 1. **Install the extension** (Chrome Web Store; before the listing exists, load the release zip unpacked). `runtime.onInstalled` opens the extension's **Welcome** page.
-2. **Check for the app.** The Welcome page (and the side panel, whenever opened) calls `chrome.runtime.connectNative("dev.glassmark.bridge")`. If the host is missing, it shows "Install the Glassmark app" with the one-line command for the detected OS and a Copy button:
+2. **Check for the app.** The Welcome page (and the panel, whenever opened) calls `chrome.runtime.connectNative("dev.glassmark.bridge")`. If the host is missing, it shows "Install the Glassmark app" with the one-line command for the detected OS and a Copy button:
    - macOS/Linux: `curl -fsSL https://<releases>/install.sh | sh`
    - Windows: `irm https://<releases>/install.ps1 | iex`
    While the Welcome page is open it retries every 2 seconds and switches to "Ready" as soon as the app answers.
 3. **Install the app.** The script downloads the bridge binary for the OS/arch from GitHub Releases, verifies its SHA-256 against the signed checksum file, installs it per-user (`~/.glassmark/bin/`, `%LOCALAPPDATA%\Glassmark\`), downloads a pinned, checksum-verified `cloudflared` next to it, and writes the native messaging host manifest for every installed Chromium browser (Chrome, Edge, Brave, Chromium, Vivaldi, Arc; macOS `~/Library/Application Support/<browser>/NativeMessagingHosts/`, Linux `~/.config/<browser>/NativeMessagingHosts/`, Windows `HKCU\Software\<Vendor>\<Browser>\NativeMessagingHosts\dev.glassmark.bridge`). It then checks each browser profile for the extension (`<profile>/Extensions/<extension-id>/`); if none has it, it opens the extension's store page and says "Install the Glassmark extension to finish setup."
-4. `glassmark uninstall` removes everything. Package-manager and signed installers are out of scope for v1.0.
+4. **Updates.** While a session runs, the app asks GitHub for the latest release at most once a day (off with `GLASSMARK_NO_UPDATE_CHECK=1`; never for development builds) and the panel shows a quiet "Glassmark X is available" notice. `glassmark update` downloads that release's install script, checks it against the signed checksum file with the release key the installer recorded, and runs it. Unpacked extensions are updated by hand; a Web Store listing updates itself.
+5. `glassmark uninstall` removes everything. Package-manager and signed installers are out of scope for v1.0.
 
 ### 3.2 Session flow
-1. **Open the extension** (toolbar icon, side panel, or `Alt+Shift+G` to arm the tab). The extension connects to the app; Chrome launches the bridge; the open port keeps the service worker alive. A session starts.
-2. **Connect the agent.** On session start the bridge opens the quick tunnel (`cloudflared tunnel --url http://127.0.0.1:<port>`) and the extension copies the **agent prompt** to the clipboard with a toast ("Agent prompt copied: paste it to your agent"). The side panel shows it with a Copy button too:
+1. **Open the extension** (toolbar icon or `Alt+Shift+G` to arm the tab). The extension connects to the app; Chrome launches the bridge; the open port keeps the service worker alive. A session starts.
+2. **Connect the agent.** On session start the bridge opens the quick tunnel (`cloudflared tunnel --url http://127.0.0.1:<port>`) and the extension copies the **agent prompt** to the clipboard with a toast ("Agent prompt copied"). The panel shows it with a Copy button too:
    `Connect to my Glassmark review session: https://<random>.trycloudflare.com/s/<secret>/ Read it with curl, follow the instructions there, and wait for my feedback.`
    The agent reads the link, then long-polls `wait` until items arrive. The panel shows "Agent connected" once the link has been read.
 3. **Review.** Mark up, press `S` (or use Live). Items reach the waiting agent immediately; questions and resolutions flow back to the pins and the thread.
 4. **Auto-close.** The session ends, the tunnel closes (the link stops working) and the bridge exits when any of these happens:
    - the browser quits or the extension is disabled: Chrome closes the native port and the bridge exits on stdin EOF;
    - **10 minutes with no reviewer activity** (configurable 2–120; agent polling doesn't count). The timer pauses while any item is `claimed` or `needs_input`, capped at 2 hours;
-   - **quit**: End session in the side panel, `Alt+Shift+Q`, or `glassmark quit`.
+   - **quit**: End session in the panel, `Alt+Shift+Q`, or `glassmark quit`.
    Unresolved items stay in the list and appear in the next session's link. The next time the extension is opened, a new session, link and agent prompt are created.
 
 The bridge listens on a random free loopback port each session; nothing is meant to connect to it except `cloudflared`.
@@ -58,14 +59,14 @@ The handoff link is the only connection method. No agent configuration is needed
 
 - Link format: `https://<random>.trycloudflare.com/s/<secret>/`, where `<secret>` is 32 random bytes (base64url), new for each session. Every route requires it; wrong secrets get 404 and are rate-limited.
 - Quick-tunnel constraints the bridge must respect: no SSE (always reply `application/json` or `text/markdown`), keep long-polls under 50 seconds, no uptime guarantee (if the tunnel drops, restart it, show the new link, and mark the old one dead).
-- The side panel states plainly: the link is public but unguessable, works only while the session is live, and traffic passes through Cloudflare.
+- The panel states plainly: the link is public but unguessable, works only while the session is live, and traffic passes through Cloudflare.
 - Some cloud sandboxes only allow outbound traffic to listed domains. The README tells users to allow `*.trycloudflare.com` there; the bridge itself cannot work around it.
 - **Advanced setting, off by default: "Local only."** Skips the tunnel and gives an `http://127.0.0.1:<port>/s/<secret>/` link, for offline work or sites whose screenshots must not leave the machine. Only agents on the same computer can use it.
 
 ## 5. Reviewer experience
 
 ### 5.1 Arming and permissions
-- Toolbar button or `Alt+Shift+G` arms Glassmark on the current tab (uses `activeTab`). "Always on for this site" requests all-site host access (`<all_urls>`, which `captureVisibleTab` needs once the page navigates) and registers the content scripts for it with `chrome.scripting.registerContentScripts` (isolated world + MAIN-world error collector at `document_start`).
+- The browser toolbar button or `Alt+Shift+G` arms Glassmark on the current tab (uses `activeTab`). On an armed tab the toolbar button opens or closes the panel instead; `Alt+Shift+G` or the panel's **Turn off** button disarms. "Always on for this site" requests all-site host access (`<all_urls>`, which `captureVisibleTab` needs once the page navigates) and registers the content scripts for it with `chrome.scripting.registerContentScripts` (isolated world + MAIN-world error collector at `document_start`).
 - Disarmed tabs get nothing injected.
 
 ### 5.2 Modes (single keys; see 5.5 for rules)
@@ -77,14 +78,17 @@ The handoff link is the only connection method. No agent configuration is needed
 | `D` | Draw | Stage 1: draw on a document-anchored canvas. `F` freehand (default), `R` rectangle, `A` arrow, `B` blur box, `Z` undo. Stage 2: `Enter` opens the popover anchored to the drawing's bounding box. `Esc` in stage 1 discards. |
 | `T` | Text | Select text in the page; an inline editor opens prefilled. Typing replaces the text in the live DOM. `Enter` saves, `Esc` reverts, `Tab` adds a note. `\` toggles the whole page between original and edited text. If the app re-renders the node with the original text, re-apply; if the text changed otherwise, mark the edit `stale`. |
 
-Popover: `Enter` save, `Shift+Enter` newline, `Esc` cancel. Optional chip: bug / copy / layout / style / question.
+The toolbar shows Comment, Pick, Draw and Text as icon toggles (name and key in the tooltip); with none on, Glassmark is in Mouse mode.
+
+Popover: `Enter` save, `Shift+Enter` newline, `Esc` cancel. Optional chip: bug / copy / layout / style / question. Every item needs a comment.
 
 ### 5.3 Viewport
-Toolbar shows current `width × height · dpr`. Keys: `1`–`6` presets (375, 430, 768, 1024, 1280, 1440; editable), `0` restore, `[`/`]` ±10px, `{`/`}` ±100px, `O` swap width/height, `W` exact width input. A drag handle on the viewport's right edge resizes live.
+Keys: `1`–`6` presets (375, 430, 768, 1024, 1280, 1440; editable), `0` restore, `[`/`]` ±10px, `{`/`}` ±100px, `O` swap width/height, `W` exact width input. A drag handle on the viewport's right edge resizes live.
 - Every width is rendered inside the tab with `chrome.debugger` + `Emulation.setDeviceMetricsOverride` (`debugger` is an optional permission requested on first use). The browser window is never resized. A width wider than the tab is scaled down to fit. "Exact device" also sets DPR, touch and mobile. Detach on `0`.
 
-### 5.4 Sending, side panel, and threads
-- Saved items are drafts. `S` sends all drafts. The **side panel** (`L`) has a **Batch / Live** toggle at the top (Live sends each item on save) and below it the list of **all marks for the current site**, filterable: Open, Needs answer, Resolved, All. Clicking an item scrolls to its pin.
+### 5.4 Sending, the panel, and threads
+- Saved items are drafts. `S` sends all drafts; otherwise sending lives in the panel ("Send drafts"), not the toolbar.
+- The **panel** (`L`, or the browser toolbar button on an armed tab) slides over the page from the right edge, inside the overlay, and slides away with `L`, `Esc` or its ✕ button. It is the extension's panel page in an iframe in the overlay's closed shadow root, so the page can't style it, read it or see keys typed in it, and like the rest of the overlay it is hidden during screenshots. Centred overlay UI (toolbar, toasts) moves left to stay clear of it. The page is web-accessible so the overlay can frame it; a framed panel renders only with a fresh random token that its tab's overlay registered with the service worker, so another site that frames it gets a blank page. Clicking a question notification opens the item's site with the panel open (arming the tab when Glassmark may); where it can't, the panel opens as a tab. The panel has a **Batch / Live** toggle at the top (Live sends each item on save) and below it the list of **all marks for the current site**, filterable: Open, Needs answer, Resolved, All. Clicking an item scrolls to its pin.
 - Each item has a **thread**. When an agent asks a question, the pin shows a `?` badge, the toolbar icon shows a count badge, a desktop notification appears (setting, default on), and the item rises to the top of the list. The reviewer answers inline in the thread (`Enter` sends).
 - Resolved items show the agent's summary; the reviewer clicks **Accept** (archives) or **Reopen** (adds an optional note, status `reopened`).
 - `H` hides/shows all markup. `?` shows the key help.
@@ -117,7 +121,7 @@ Glassmark's UI is frosted glass floating over the page, in the spirit of the Win
 - Pins are small glossy beads: accent fill, white 2px rim, a highlight dot at the top-left, numbered in white. No blur on pins (there can be many).
 - Text: system UI stack (`system-ui, -apple-system, "Segoe UI Variable", "Segoe UI", sans-serif`), 13px UI, 14px in text fields; legibility first. Add `text-shadow: 0 1px 0 rgba(255,255,255,0.5)` on light glass, none on dark.
 
-**Side panel** (an extension page with no website behind it): a soft, slowly shifting gradient backdrop in the accent hue, with the list items as glass cards on top, so it matches the overlay.
+**Panel** (an extension page, framed in the slide-over, with no website behind it): a soft, slowly shifting gradient backdrop in the accent hue, with the list items as glass cards on top, so it matches the overlay.
 
 **Motion:** 140–180 ms ease-out; popovers fade and scale from 0.98; the active-mode glow eases in. Everything off under `prefers-reduced-motion`.
 
@@ -201,7 +205,7 @@ Lean by default; `?detail=full` adds computed styles, trimmed outerHTML and ance
 ```md
 # Item 01JF8Q… · text · sent
 Page: https://staging.example.dev/tickets/42 · viewport 375×812 @2x, emulated, light
-Reviewer: Change to "Save and close" and keep it on one line at 375px.
+Comment: Change to "Save and close" and keep it on one line at 375px.
 Target: [data-testid="ticket-save"] · button "Save changes"
 Text change: "Save changes" → "Save and close"
 Errors (last 60s): TypeError: Cannot read properties of undefined (reading 'priority') at TicketForm.tsx:88 · POST /api/tickets/42 → 500
@@ -230,7 +234,7 @@ Streamable HTTP, JSON responses only (no SSE through quick tunnels), using the o
 - The bridge binds to `127.0.0.1` only, on a random port. Every route sits under `/s/<secret>/`; anything else returns 404. Wrong-secret requests are rate-limited.
 - A new secret and a new tunnel every session; both die when the session ends. Old links return 404 even if a later session reuses the tunnel hostname.
 - Reject any request that carries an `Origin` header. Agents don't send one and browsers always do on cross-origin requests, so this stops web pages from driving the API.
-- The toolbar shows a visible "Live link" indicator while a tunnel is open; End session is one click.
+- The panel shows whether a public or local-only link is open; End session is one click there (and `Alt+Shift+Q`).
 - Native host manifest allows only the extension ID.
 - Install scripts verify checksums for the bridge and `cloudflared`; release artifacts are signed; no telemetry; no network calls except release downloads and the tunnel.
 - Per-site permissions; "no screenshots" and "no error capture" per site; redaction (blur boxes, `input[type=password]`, configured selectors); retention purge.

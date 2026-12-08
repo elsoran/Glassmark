@@ -221,7 +221,7 @@ export function DrawLayer({ store }: { store: Store }) {
           (["pen", "rect", "arrow", "blur"] as StrokeTool[]).map((t) =>
             h("button", { class: "btn chip", "aria-pressed": tool === t, onClick: () => store.set((st) => ({ draw: { ...st.draw, tool: t } })) }, `${TOOL_LABEL[t]} ${Object.keys(TOOL_KEYS).find((k) => TOOL_KEYS[k] === t)!.toUpperCase()}`),
           ),
-          h("span", { class: "meta" }, strokes.length ? "Enter to comment · Z undo · Esc discard" : "Draw on the page"),
+          h("span", { class: "meta" }, strokes.length ? "Enter to comment" : ""),
         ),
   );
 }
@@ -574,7 +574,7 @@ function TextEditor({ store, session, close }: { store: Store; session: Session;
     h("input", { ref: field, class: "field", "data-glassmark-field": true, onInput: (e: Event) => live((e.target as HTMLInputElement).value) }),
     note ? h("textarea", { ref: noteRef, class: "field", "data-glassmark-field": true, rows: 2, placeholder: "Note for the agent (optional)" }) : null,
     err ? h("div", { class: "meta", role: "alert" }, err) : null,
-    h("div", { class: "meta" }, "Enter saves · Esc reverts · Tab adds a note"),
+    h("div", { class: "meta" }, "Tab adds a note"),
   );
 }
 

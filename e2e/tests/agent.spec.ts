@@ -53,7 +53,7 @@ test("an MCP client does the whole workflow, with images and a question", async 
   const list = text(await call("list_feedback"));
   const id = /([0-9A-HJKMNP-TV-Z]{26}) · comment/.exec(list)![1];
   const got = await call("get_feedback", { id });
-  expect(text(got)).toContain("Reviewer: Make the title bigger");
+  expect(text(got)).toContain("Comment: Make the title bigger");
   const img = got.content.find((c) => c.type === "image");
   expect(img && img.type === "image" && img.mimeType).toBe("image/png");
 
@@ -97,7 +97,7 @@ test("with questions off, ask is gone from the index and the tool list", async (
   await client.close();
 });
 
-test("reopen from the side panel sends the item back with the note", async () => {
+test("reopen from the panel sends the item back with the note", async () => {
   const page = await openSite(env);
   await arm(env, page);
   const link = await waitForLink(env);

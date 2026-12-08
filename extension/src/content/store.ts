@@ -47,6 +47,9 @@ export interface OverlayState {
   /** Text mode: show original text instead of edits (\\ toggles). */
   showOriginal: boolean;
   openItem: string | null;
+  /** The slide-over panel is open; panelSrc is its frame URL once registered. */
+  panel: boolean;
+  panelSrc: string | null;
   hidden: boolean;
   help: boolean;
   toast: string | null;
@@ -77,6 +80,8 @@ export class Store {
     vp: { emulated: false, mobile: false },
     widthInput: false,
     openItem: null,
+    panel: false,
+    panelSrc: null,
     hidden: false,
     help: false,
     toast: null,

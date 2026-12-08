@@ -85,6 +85,8 @@ mkdir -p "$DEST"
 chmod 755 "$tmp/glassmark" "$tmp/cloudflared"
 mv -f "$tmp/glassmark" "$DEST/glassmark"
 mv -f "$tmp/cloudflared" "$DEST/cloudflared"
+# glassmark update checks new releases against this key.
+printf '%s %s\n' "$SIGNER" "$PUBKEY" > "$DEST/allowed_signers"
 say "Installed to $DEST"
 
 set +e
@@ -103,4 +105,4 @@ case "$code" in
   3) die "no supported browser found (Chrome, Edge, Brave, Chromium, Vivaldi, Arc)" ;;
   *) die "registering with the browser failed (run $DEST/glassmark doctor)" ;;
 esac
-say "Command line: $DEST/glassmark status | doctor | quit | uninstall"
+say "Command line: $DEST/glassmark status | doctor | update | quit | uninstall"

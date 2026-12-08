@@ -47,6 +47,9 @@ func pathOf(raw string) string {
 	return u.Path
 }
 
+// maxSelector bounds a target selector; the extension keeps them far shorter.
+const maxSelector = 2000
+
 // oneLine collapses whitespace and truncates.
 func oneLine(s string, max int) string {
 	s = strings.Join(strings.Fields(s), " ")
@@ -177,7 +180,7 @@ func renderItem(it *item.Item, full bool) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Item %s · %s · %s\n", it.ID, it.Kind, it.Status)
 	fmt.Fprintf(&b, "Page: %s%s\n", oneLine(it.URL, 500), viewportLine(it.Viewport))
-	fmt.Fprintf(&b, "Reviewer: %s\n", strings.TrimSpace(it.Comment))
+	fmt.Fprintf(&b, "Comment: %s\n", strings.TrimSpace(it.Comment))
 	if it.Chip != "" {
 		fmt.Fprintf(&b, "Type: %s\n", it.Chip)
 	}
@@ -186,13 +189,14 @@ func renderItem(it *item.Item, full bool) string {
 		if i > 0 {
 			label = fmt.Sprintf("Target %d", i+1)
 		}
-		desc := t.Selector + " · " + t.Tag
+		// The selector is never cut short: an agent needs all of it to find the element.
+		desc := oneLine(t.Selector, maxSelector) + " · " + t.Tag
 		if t.Name != "" {
 			desc += fmt.Sprintf(" %q", oneLine(t.Name, 80))
 		} else if t.Text != "" {
 			desc += fmt.Sprintf(" %q", oneLine(t.Text, 80))
 		}
-		fmt.Fprintf(&b, "%s: %s\n", label, page(desc, 300))
+		fmt.Fprintf(&b, "%s: %s\n", label, page(desc, maxSelector+200))
 	}
 	if te := it.TextEdit; te != nil {
 		stale := ""

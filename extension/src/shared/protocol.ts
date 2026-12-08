@@ -40,6 +40,8 @@ export interface SessionState {
   deadLinks?: string[];
   ended: boolean;
   reason?: string;
+  /** A newer release, when one is out (checked at most once a day). */
+  update?: { version: string; url: string };
 }
 
 export interface Requests {

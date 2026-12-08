@@ -123,7 +123,11 @@ export async function screenshot(host: HTMLElement, rect: Rect, opts: { redact?:
   if (hiding++ === 0) shownVisibility = host.style.visibility;
   host.style.visibility = "hidden";
   const prevKeep = opts.keep?.style.visibility;
-  if (opts.keep) opts.keep.style.visibility = "visible";
+  if (opts.keep) {
+    opts.keep.style.visibility = "visible";
+    // Blur boxes are redacted in the image; their dashed outline must not show.
+    opts.keep.setAttribute("data-capturing", "");
+  }
   try {
     await frame();
     await frame();
@@ -137,7 +141,10 @@ export async function screenshot(host: HTMLElement, rect: Rect, opts: { redact?:
     }
     return { dataUrl: r.dataUrl, width: r.width!, height: r.height! };
   } finally {
-    if (opts.keep) opts.keep.style.visibility = prevKeep ?? "";
+    if (opts.keep) {
+      opts.keep.style.visibility = prevKeep ?? "";
+      opts.keep.removeAttribute("data-capturing");
+    }
     if (--hiding === 0) host.style.visibility = shownVisibility;
   }
 }

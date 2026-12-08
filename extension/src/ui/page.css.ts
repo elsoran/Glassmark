@@ -1,4 +1,4 @@
-// Extension pages (side panel, welcome): accent gradient backdrop + glass cards.
+// Extension pages (panel, welcome): accent gradient backdrop + glass cards.
 export const pageCSS = /* css */ `
 html, body { margin: 0; min-height: 100%; }
 body { font: 13px/1.4 system-ui, -apple-system, "Segoe UI Variable", "Segoe UI", sans-serif; }
@@ -41,6 +41,8 @@ body { font: 13px/1.4 system-ui, -apple-system, "Segoe UI Variable", "Segoe UI",
 code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
 details summary { cursor: pointer; }
 label.opt { display: flex; gap: 8px; align-items: center; }
+.shortcuts { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; margin: 8px 0 0; }
+.shortcuts dt, .shortcuts dd { margin: 0; }
 .keymap { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; }
 .field.key { width: 34px; text-align: center; }
 `;
