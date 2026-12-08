@@ -61,7 +61,8 @@ async function blobToDataUrl(b: Blob): Promise<string> {
 /** Pixelate a region so text and faces can't be recovered. */
 function pixelate(ctx: OffscreenCanvasRenderingContext2D, r: Rect): void {
   if (r.width <= 0 || r.height <= 0) return;
-  const block = Math.max(8, Math.round(Math.min(r.width, r.height) / 6));
+  // Blocks of half the short side: no glyph survives, even at 2x pixel ratios.
+  const block = Math.max(8, Math.round(Math.min(r.width, r.height) / 2));
   const sw = Math.max(1, Math.ceil(r.width / block));
   const sh = Math.max(1, Math.ceil(r.height / block));
   const small = new OffscreenCanvas(sw, sh);
