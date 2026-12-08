@@ -110,6 +110,16 @@ export async function captureEmulated(tabId: number): Promise<string> {
   return `data:image/png;base64,${r.data}`;
 }
 
+/** The page's inner size, read from the tab itself. */
+async function measure(tabId: number): Promise<Inner | null> {
+  try {
+    const [r] = await chrome.scripting.executeScript({ target: { tabId }, func: () => ({ width: innerWidth, height: innerHeight }) });
+    return (r?.result as Inner | undefined) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 async function resizeWindow(windowId: number, inner: Inner, cur: Inner): Promise<void> {
   const win = await chrome.windows.get(windowId);
   if (win.state && win.state !== "normal") await chrome.windows.update(windowId, { state: "normal" });
@@ -154,8 +164,17 @@ export async function viewportOp(
       return stateOf(tabId);
     }
     if (t.width >= MIN_WINDOW_WIDTH && !t.device) {
-      await stopEmulation(tabId);
-      await sizeWindow({ width: t.width, height: t.height });
+      if (em) {
+        // Spike 3: after detaching, the page reports its real size only a moment later.
+        await stopEmulation(tabId);
+        await new Promise((r) => setTimeout(r, 150));
+        const real = await measure(tabId);
+        if (real) windowInner.set(windowId, real);
+      }
+      // Keep the window's real height unless swapping: while emulating, the
+      // page's height is the emulated one, and the debugging bar takes room.
+      const height = op.kind === "swap" ? t.height : (windowInner.get(windowId)?.height ?? t.height);
+      await sizeWindow({ width: t.width, height });
       return stateOf(tabId);
     }
     if (!(await hasDebugger())) return { ...stateOf(tabId), needsPermission: true };
