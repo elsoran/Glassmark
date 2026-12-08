@@ -33,6 +33,7 @@ jobs:
         run: go build -o "$RUNNER_TEMP/nmhost$EXE" ./nmhost
       - name: Native messaging spike
         continue-on-error: true
+        timeout-minutes: 4
         run: |
           host="$RUNNER_TEMP/nmhost$EXE"
           if [ "$RUNNER_OS" = Windows ]; then modes="win-chrome win-cft"; else modes="udd user"; fi
@@ -40,6 +41,7 @@ jobs:
           echo "== wrong id"; node nm-spike.mjs "$host" --wrong-id --register=$WRONG_MODE || true
       - name: Viewport spike
         continue-on-error: true
+        timeout-minutes: 4
         run: |
           if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1920x1080x24" node viewport-spike.mjs; else node viewport-spike.mjs; fi
       - name: Download cloudflared

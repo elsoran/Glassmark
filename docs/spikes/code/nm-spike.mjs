@@ -5,11 +5,12 @@ import { chromium } from "playwright-core";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 
 const host = path.resolve(process.argv[2]);
 const wrongId = process.argv.includes("--wrong-id");
-const ext = path.resolve(path.dirname(new URL(import.meta.url).pathname), "ext");
+const ext = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "ext");
 const udd = fs.mkdtempSync(path.join(os.tmpdir(), "nm-udd-"));
 const log = path.join(udd, "host.log");
 process.env.SPIKE_LOG = log;
