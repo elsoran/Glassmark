@@ -6,7 +6,7 @@ import { ulid } from "../shared/ulid";
 import { elementAt, elementContext, resolveSelector, selectorFor } from "./context";
 import { collectEvidence, currentViewport, type Shot } from "./evidence";
 import { rpc } from "./rpc";
-import { screenshotsOn } from "../shared/settings";
+import { isLocalhost, screenshotsOn } from "../shared/settings";
 import { type Draft, type Mode, type Store, useStore } from "./store";
 import { DrawLayer, PickLayer, SavedDrawings, TextLayer } from "./modes";
 import type { ViewportOp, ViewportState } from "../background/viewport";
@@ -110,6 +110,7 @@ export function App({ store }: { store: Store }) {
       {s.openItem && <ItemCard store={store} id={s.openItem} />}
       <Toolbar store={store} />
       {s.help && <Help store={store} />}
+      <AskErrorCapture store={store} />
       {s.toast && <div class="toast glass">{s.toast}</div>}
     </>
   );
@@ -412,6 +413,25 @@ function Toolbar({ store }: { store: Store }) {
       </button>
       <button class="btn" title="Keys (?)" onClick={() => store.set((st) => ({ help: !st.help }))}>
         ?
+      </button>
+    </div>
+  );
+}
+
+/** Error capture is on for localhost; other sites are asked once. */
+function AskErrorCapture({ store }: { store: Store }) {
+  const s = useStore(store);
+  const site = s.snapshot.settings.sites[location.origin];
+  if (s.snapshot.app === "unknown" || site?.errorCapture !== undefined || isLocalhost(location.origin) || s.hidden) return null;
+  const answer = (on: boolean) => rpc({ t: "errorCapture", on });
+  return (
+    <div class="ask glass" role="dialog" aria-label="Error capture">
+      <span>Attach this site's browser errors to your items?</span>
+      <button class="btn primary" onClick={() => answer(true)}>
+        Yes
+      </button>
+      <button class="btn" onClick={() => answer(false)}>
+        No
       </button>
     </div>
   );

@@ -102,7 +102,7 @@ export async function launch(opts: { extensionId?: string; settings?: Record<str
     executablePath: process.env.CHROME || undefined,
     headless: process.env.HEADED ? false : true,
     viewport: null,
-    args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--window-size=1280,900"],
+    args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--window-size=1280,900", "--host-resolver-rules=MAP *.test 127.0.0.1"],
     env: {
       ...process.env,
       GLASSMARK_HOME: home,

@@ -69,7 +69,8 @@ const icons = { 16: "icons/16.png", 32: "icons/32.png", 48: "icons/48.png", 128:
 const manifest = {
   manifest_version: 3,
   name: "Glassmark",
-  version: pkg.version,
+  // Releases pass the tag (without the leading v) as GLASSMARK_VERSION.
+  version: process.env.GLASSMARK_VERSION || pkg.version,
   description: "Mark up any live website and hand the feedback to your coding agent.",
   minimum_chrome_version: "116",
   // Pins the extension ID for unpacked and release-zip installs (see docs/DECISIONS.md).

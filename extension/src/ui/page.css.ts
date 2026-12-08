@@ -41,4 +41,6 @@ body { font: 13px/1.4 system-ui, -apple-system, "Segoe UI Variable", "Segoe UI",
 code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
 details summary { cursor: pointer; }
 label.opt { display: flex; gap: 8px; align-items: center; }
+.keymap { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; }
+.field.key { width: 34px; text-align: center; }
 `;

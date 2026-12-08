@@ -1,0 +1,111 @@
+name: release
+
+# Push a tag like v0.1.0 to publish a release: bridge binaries for macOS,
+# Linux and Windows, the extension zip, the install scripts, the pinned
+# cloudflared version, and SHA256SUMS signed with the release SSH key.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: bridge/go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Version
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "tag must look like v1.2.3"; exit 1; }
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+          mkdir -p dist
+
+      - name: Bridge binaries
+        working-directory: bridge
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          for target in darwin/amd64 darwin/arm64 linux/amd64 linux/arm64 windows/amd64 windows/arm64; do
+            os="${target%/*}"; arch="${target#*/}"; ext=""
+            [ "$os" = windows ] && ext=".exe"
+            GOOS=$os GOARCH=$arch go build -trimpath \
+              -ldflags "-s -w -X github.com/elsoran/glassmark/bridge/internal/cli.Version=$VERSION" \
+              -o "../dist/glassmark_${os}_${arch}${ext}" ./cmd/glassmark
+          done
+
+      - name: Pinned cloudflared
+        run: |
+          cfver="$(tr -d ' \r\n' < install/cloudflared-version)"
+          cp install/cloudflared-version dist/cloudflared-version
+          base="https://github.com/cloudflare/cloudflared/releases/download/$cfver"
+          mkdir -p cf
+          for a in cloudflared-darwin-amd64.tgz cloudflared-darwin-arm64.tgz cloudflared-linux-amd64 cloudflared-linux-arm64 cloudflared-windows-amd64.exe; do
+            curl -fsSL --retry 3 -o "cf/$a" "$base/$a"
+          done
+
+      - name: Extension zip
+        working-directory: extension
+        env:
+          GLASSMARK_VERSION: ${{ env.VERSION }}
+        run: |
+          npm ci
+          npm run build
+          (cd dist && zip -qr "../../dist/glassmark-extension-$VERSION.zip" .)
+
+      - name: Install scripts
+        env:
+          RELEASE_SIGNING_PUBKEY: ${{ vars.RELEASE_SIGNING_PUBKEY }}
+        run: |
+          [ -n "$RELEASE_SIGNING_PUBKEY" ] || { echo "Set the RELEASE_SIGNING_PUBKEY repository variable (see README, Releases)"; exit 1; }
+          for f in install.sh install.ps1; do
+            sed "s|__RELEASE_PUBKEY__|$RELEASE_SIGNING_PUBKEY|" "install/$f" > "dist/$f"
+          done
+          ! grep -q __RELEASE_PUBKEY__ dist/install.sh dist/install.ps1
+
+      - name: Checksums and signature
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+          RELEASE_SIGNING_PUBKEY: ${{ vars.RELEASE_SIGNING_PUBKEY }}
+        run: |
+          [ -n "$RELEASE_SIGNING_KEY" ] || { echo "Set the RELEASE_SIGNING_KEY secret (see README, Releases)"; exit 1; }
+          (cd dist && sha256sum glassmark_* "glassmark-extension-$VERSION.zip" install.sh install.ps1) > SHA256SUMS
+          (cd cf && sha256sum cloudflared-*) >> SHA256SUMS
+          mv SHA256SUMS dist/SHA256SUMS
+          umask 077
+          printf '%s\n' "$RELEASE_SIGNING_KEY" > "$RUNNER_TEMP/release_key"
+          ssh-keygen -q -Y sign -f "$RUNNER_TEMP/release_key" -n file dist/SHA256SUMS
+          rm -f "$RUNNER_TEMP/release_key"
+          printf 'glassmark-release %s\n' "$RELEASE_SIGNING_PUBKEY" > "$RUNNER_TEMP/allowed_signers"
+          ssh-keygen -Y verify -f "$RUNNER_TEMP/allowed_signers" -I glassmark-release -n file -s dist/SHA256SUMS.sig < dist/SHA256SUMS
+          cat dist/SHA256SUMS
+
+      - name: Check the installer against this release
+        run: |
+          # Serve the release and the cloudflared assets locally and run the real installer.
+          # A browser profile directory so the installer registers the host (it exits 4: extension not found).
+          mkdir -p "$RUNNER_TEMP/home/.config/google-chrome"
+          GLASSMARK_RELEASE_BASE="file://$PWD/dist" GLASSMARK_CLOUDFLARED_BASE="file://$PWD/cf" \
+          GLASSMARK_HOME="$RUNNER_TEMP/home" GLASSMARK_NO_OPEN=1 HOME="$RUNNER_TEMP/home" \
+            sh dist/install.sh
+          "$RUNNER_TEMP/home/bin/glassmark" version | grep -q "$VERSION"
+          test -f "$RUNNER_TEMP/home/.config/google-chrome/NativeMessagingHosts/dev.glassmark.bridge.json"
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --title "Glassmark $VERSION" --generate-notes \
+            dist/glassmark_* dist/glassmark-extension-*.zip dist/install.sh dist/install.ps1 \
+            dist/SHA256SUMS dist/SHA256SUMS.sig dist/cloudflared-version

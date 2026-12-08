@@ -57,7 +57,8 @@ try {
   Verify $bin "$tmp\glassmark.exe"
 
   $cfver = (Get-Content "$tmp\cloudflared-version" -Raw).Trim()
-  $cfasset = "cloudflared-windows-$arch.exe"
+  # cloudflared ships no Windows arm64 build; the amd64 one runs under emulation.
+  $cfasset = "cloudflared-windows-amd64.exe"
   $cfBase = if ($env:GLASSMARK_CLOUDFLARED_BASE) { $env:GLASSMARK_CLOUDFLARED_BASE } else { "https://github.com/cloudflare/cloudflared/releases/download/$cfver" }
   Fetch "$cfBase/$cfasset" "$tmp\cloudflared.exe"
   Verify $cfasset "$tmp\cloudflared.exe"

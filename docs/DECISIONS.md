@@ -37,3 +37,7 @@ Choices made where the spec is silent, and why. Newest last.
 - **App check without a session:** the Welcome page sends `hello` with `check: true`; the bridge replies with its version and exits, so detection every 2 seconds never opens a tunnel.
 - **`clipboardWrite` permission:** the offscreen document's copy fails without it (verified in Chrome 158), so the prompt couldn't be copied on session start. Chrome shows "Modify data you copy and paste" at install.
 - **Idle auto-close** is tested in the bridge's Go tests with a fast clock; the e2e suite covers the other triggers, because the shortest idle setting is 2 minutes.
+- **Error capture on other sites ("ask"):** the first time Glassmark is armed on a non-localhost site, a small bar asks whether to attach the site's browser errors. Yes injects the collector right away (errors from before that moment aren't seen) and remembers the answer per site.
+- **Key remapping** takes single characters; a key already used by another action or by the viewport presets (1–6) is refused.
+- **Release signing:** `SHA256SUMS` lists the app binaries, the extension zip, the install scripts and the pinned `cloudflared` assets, and is signed with `ssh-keygen -Y sign` (namespace `file`, signer `glassmark-release`). The private key is the `RELEASE_SIGNING_KEY` secret; the public key is the `RELEASE_SIGNING_PUBKEY` variable, written into the install scripts at release time.
+- **Windows on ARM** installs the amd64 `cloudflared`, since there is no arm64 build; it runs under emulation.

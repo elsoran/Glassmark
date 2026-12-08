@@ -29,6 +29,7 @@ export type Request =
   | { t: "endSession" }
   | { t: "setSettings"; patch: Partial<Settings> }
   | { t: "alwaysOn"; origin: string; on: boolean }
+  | { t: "errorCapture"; on: boolean }
   | { t: "armTab"; tabId: number }
   | { t: "capture"; req: { rect: Rect; viewportWidth: number; redact: Rect[] } }
   | { t: "zoom" }

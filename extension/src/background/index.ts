@@ -416,6 +416,16 @@ async function handle(msg: Request, sender: chrome.runtime.MessageSender): Promi
       return snapshot();
     case "alwaysOn":
       return { ok: await setAlwaysOn(msg.origin, msg.on) };
+    case "errorCapture": {
+      // The overlay's answer to "record this site's errors?" for the sender's site.
+      const tab = sender.tab;
+      if (!tab?.id || !tab.url) return {};
+      const origin = new URL(tab.url).origin;
+      await saveSettings({ sites: { ...settings.sites, [origin]: { ...settings.sites[origin], errorCapture: msg.on } } });
+      if (msg.on) await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["errors.js"], world: "MAIN", injectImmediately: true }).catch(() => {});
+      if (settings.sites[origin]?.alwaysOn) await setAlwaysOn(origin, true);
+      return {};
+    }
     case "armTab": {
       const tab = await chrome.tabs.get(msg.tabId);
       await arm(tab);

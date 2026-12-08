@@ -388,11 +388,81 @@ function GeneralSettings({ settings }: { settings: Settings }) {
           Local only (no tunnel; only agents on this computer). Applies to the next session.
         </label>
         <label class="opt">
+          Viewport presets
+          <input
+            class="field"
+            style={{ width: "220px" }}
+            value={settings.presets.join(", ")}
+            aria-label="Viewport presets"
+            onChange={(e) => {
+              const list = (e.target as HTMLInputElement).value
+                .split(/[\s,]+/)
+                .map(Number)
+                .filter((n) => Number.isInteger(n) && n >= 200 && n <= 4000)
+                .slice(0, 6);
+              if (list.length) set({ presets: list });
+            }}
+          />
+        </label>
+        <label class="opt" style={{ alignItems: "flex-start", flexDirection: "column" }}>
+          Also hide in screenshots (CSS selectors, one per line)
+          <textarea
+            class="field"
+            rows={3}
+            aria-label="Selectors to hide in screenshots"
+            value={settings.redactSelectors.join("\n")}
+            onChange={(e) => set({ redactSelectors: (e.target as HTMLTextAreaElement).value.split("\n").map((x) => x.trim()).filter(Boolean) })}
+          />
+        </label>
+        <KeyMap settings={settings} set={set} />
+        <label class="opt">
           Keep resolved items for
           <input class="field" style={{ width: "70px" }} type="number" min={1} value={settings.retentionDays} onChange={(e) => set({ retentionDays: Math.max(1, Number((e.target as HTMLInputElement).value) || 30) })} />
           days
         </label>
       </details>
+    </details>
+  );
+}
+
+const KEY_LABELS: Record<string, string> = {
+  mouse: "Mouse", comment: "Comment", pick: "Pick", draw: "Draw", text: "Text", send: "Send drafts", panel: "Side panel",
+  hide: "Hide markup", help: "Key help", passthrough: "Pass next key", viewportRestore: "Restore viewport",
+  narrow10: "Narrower 10 px", widen10: "Wider 10 px", narrow100: "Narrower 100 px", widen100: "Wider 100 px",
+  swap: "Swap width and height", exactWidth: "Exact width",
+};
+
+/** Remap single-key shortcuts. A key already used by another action is refused. */
+function KeyMap({ settings, set }: { settings: Settings; set: (p: Partial<Settings>) => void }) {
+  const [err, setErr] = useState("");
+  return (
+    <details>
+      <summary>Keys</summary>
+      <div class="keymap">
+        {Object.keys(KEY_LABELS).map((action) => (
+          <label class="opt" key={action}>
+            <input
+              class="field key"
+              maxLength={1}
+              value={settings.keys[action] ?? ""}
+              aria-label={`Key for ${KEY_LABELS[action]}`}
+              onChange={(e) => {
+                const k = (e.target as HTMLInputElement).value.toLowerCase();
+                const taken = Object.entries(settings.keys).find(([a, v]) => a !== action && v === k);
+                if (k && (taken || /^[0-6]$/.test(k))) {
+                  setErr(`"${k}" is already used${taken ? ` for ${KEY_LABELS[taken[0]] ?? taken[0]}` : " for viewport presets"}`);
+                  (e.target as HTMLInputElement).value = settings.keys[action] ?? "";
+                  return;
+                }
+                setErr("");
+                set({ keys: { ...settings.keys, [action]: k } });
+              }}
+            />
+            {KEY_LABELS[action]}
+          </label>
+        ))}
+      </div>
+      {err && <div class="small muted" role="alert">{err}</div>}
     </details>
   );
 }

@@ -73,6 +73,10 @@ export const overlayCSS = /* css */ `
 .help dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; }
 .help dt { font-weight: 600; } .help dd { margin: 0; }
 
+.ask {
+  position: fixed; left: 50%; top: 14px; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 14px; border-radius: 999px; pointer-events: auto;
+}
 .vp-handle {
   position: fixed; top: 0; bottom: 0; width: 7px; pointer-events: auto; cursor: ew-resize;
   background: linear-gradient(to right, transparent 2px, var(--accent-25) 2px 5px, transparent 5px);
