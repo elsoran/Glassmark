@@ -85,7 +85,7 @@ test("session start copies the agent prompt", async () => {
   const page = await openSite(env);
   await arm(env, page);
   const link = await waitForLink(env);
-  await expect(overlay(page).getByText("Agent prompt copied: paste it to your agent")).toBeVisible();
+  await expect(overlay(page).getByText("Agent prompt copied")).toBeVisible();
   const prompt = await page.evaluate(() => navigator.clipboard.readText());
   expect(prompt).toBe(`Connect to my Glassmark review session: ${link} Read it with curl, follow the instructions there, and wait for my feedback.`);
 });
@@ -98,7 +98,7 @@ test("End session in the toolbar, then a fresh session with the open item", asyn
   await leaveOpenItem(page);
   const p = pids(env);
   await overlay(page).getByRole("button", { name: "End session" }).click();
-  await expect(overlay(page).getByText("Session ended. The link no longer works.")).toBeVisible();
+  await expect(overlay(page).locator(".toast", { hasText: "Session ended" })).toBeVisible();
   await expectEnded(env, link, p);
   await reopen(env, page, link);
 });

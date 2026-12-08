@@ -38,7 +38,7 @@ docs/        SPEC.md (this file), DECISIONS.md (choices made during the build), 
 
 ### 3.2 Session flow
 1. **Open the extension** (toolbar icon, side panel, or `Alt+Shift+G` to arm the tab). The extension connects to the app; Chrome launches the bridge; the open port keeps the service worker alive. A session starts.
-2. **Connect the agent.** On session start the bridge opens the quick tunnel (`cloudflared tunnel --url http://127.0.0.1:<port>`) and the extension copies the **agent prompt** to the clipboard with a toast ("Agent prompt copied: paste it to your agent"). The side panel shows it with a Copy button too:
+2. **Connect the agent.** On session start the bridge opens the quick tunnel (`cloudflared tunnel --url http://127.0.0.1:<port>`) and the extension copies the **agent prompt** to the clipboard with a toast ("Agent prompt copied"). The side panel shows it with a Copy button too:
    `Connect to my Glassmark review session: https://<random>.trycloudflare.com/s/<secret>/ Read it with curl, follow the instructions there, and wait for my feedback.`
    The agent reads the link, then long-polls `wait` until items arrive. The panel shows "Agent connected" once the link has been read.
 3. **Review.** Mark up, press `S` (or use Live). Items reach the waiting agent immediately; questions and resolutions flow back to the pins and the thread.

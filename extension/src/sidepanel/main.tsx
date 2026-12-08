@@ -138,7 +138,7 @@ function Panel() {
             ))}
           </div>
           <div class="list">
-            {shown.length === 0 && <div class="muted small">No marks here yet. Arm the tab (Alt+Shift+G) and press C to comment.</div>}
+            {shown.length === 0 && <div class="muted small">No marks yet</div>}
             {shown.map((it) => (
               <ItemCard key={it.id} item={it} tabId={tab?.id} />
             ))}
@@ -146,7 +146,7 @@ function Panel() {
           <SiteSettings site={site} settings={s} />
         </>
       ) : (
-        <div class="muted small">Open a website to see its marks.</div>
+        <div class="muted small">No website open</div>
       )}
       <GeneralSettings settings={s} />
     </div>
@@ -167,21 +167,20 @@ function SessionCard({ snap }: { snap: Snapshot }) {
           </button>
         )}
       </div>
-      {!se && snap.app === "connecting" && <div class="muted">Starting the Glassmark app…</div>}
+      {!se && snap.app === "connecting" && <div class="muted">Starting…</div>}
       {snap.app === "error" && <div class="muted">The app reported an error: {snap.appError}</div>}
       {se?.ended && (
         <div class="row between">
-          <span class="muted">Session ended{se.reason ? ` (${se.reason})` : ""}. The old link no longer works.</span>
+          <span class="muted">Session ended{se.reason ? ` (${se.reason})` : ""}</span>
           <button class="btn primary" onClick={() => rpc({ t: "connect" })}>
-            Start a new session
+            New session
           </button>
         </div>
       )}
       {live && se.tunnel === "starting" && <div class="muted">Opening the link…</div>}
-      {live && se.tunnel === "down" && <div class="muted">The link dropped; reconnecting. {se.tunnelError}</div>}
+      {live && se.tunnel === "down" && <div class="muted">Reconnecting… {se.tunnelError}</div>}
       {live && se.link && (
         <>
-          <div class="small muted">Paste this to your agent:</div>
           <div class="prompt" data-testid="agent-prompt">{se.prompt}</div>
           <div class="row">
             <button
@@ -195,13 +194,13 @@ function SessionCard({ snap }: { snap: Snapshot }) {
               {copied ? "Copied" : "Copy agent prompt"}
             </button>
             <span class="small" data-testid="agent-status">
-              {se.agentConnected ? "Agent connected" : "Waiting for the agent to read the link"}
+              {se.agentConnected ? "Agent connected" : "Waiting for agent"}
             </span>
           </div>
           <div class="small muted">
             {se.localOnly
-              ? "Local-only link: only agents on this computer can use it."
-              : "The link is public but unguessable, works only while this session is live, and traffic passes through Cloudflare."}
+              ? "Local only: agents on this computer only."
+              : "Public but unguessable link through Cloudflare. It stops working when the session ends."}
           </div>
         </>
       )}
@@ -256,7 +255,7 @@ function ItemCard({ item, tabId }: { item: Item; tabId?: number }) {
           ref={reply}
           class="field"
           rows={2}
-          placeholder={item.status === "needs_input" ? "Answer the agent (Enter sends)" : "Note for the agent (Enter sends)"}
+          placeholder={item.status === "needs_input" ? "Answer the agent" : "Note for the agent"}
           onClick={(e) => e.stopPropagation()}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {
@@ -274,7 +273,7 @@ function ItemCard({ item, tabId }: { item: Item; tabId?: number }) {
                 ref={note}
                 class="field"
                 rows={2}
-                placeholder="What's still wrong? (optional, Enter reopens)"
+                placeholder="What's still wrong? (optional)"
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !e.shiftKey) {
                     e.preventDefault();

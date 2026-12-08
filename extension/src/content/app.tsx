@@ -197,7 +197,7 @@ function Composer({ store }: { store: Store }) {
         ref={ref}
         class="field"
         data-glassmark-field
-        placeholder="What should change? (Enter to save, Shift+Enter for a new line)"
+        placeholder="What should change?"
         onKeyDown={onKey}
       />
       <div class="row">
@@ -341,7 +341,7 @@ function ItemCard({ store, id }: { store: Store; id: string }) {
           class="field"
           data-glassmark-field
           rows={2}
-          placeholder={question ? "Answer the agent (Enter sends)" : "Add a note for the agent (Enter sends)"}
+          placeholder={question ? "Answer the agent" : "Note for the agent"}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();

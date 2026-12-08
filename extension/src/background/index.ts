@@ -81,18 +81,18 @@ function onSession(state: SessionState | null): void {
     lastPromptSession = state.sessionId;
     if (settings.copyPromptOnStart) {
       copyText(state.prompt).then((ok) => {
-        broadcast({ t: "toast", text: ok ? "Agent prompt copied: paste it to your agent" : "Session ready: copy the agent prompt from the side panel" });
+        broadcast({ t: "toast", text: ok ? "Agent prompt copied" : "Session ready" });
       });
     }
   } else if ((state.deadLinks?.length ?? 0) > 0) {
     // The tunnel came back with a new address.
-    broadcast({ t: "toast", text: "The link changed: copy the new agent prompt from the side panel" });
+    broadcast({ t: "toast", text: "Link changed: copy the new agent prompt" });
   }
 }
 
 function endSession(): void {
   bridge.disconnect("ended");
-  broadcast({ t: "toast", text: "Session ended. The link no longer works." });
+  broadcast({ t: "toast", text: "Session ended" });
 }
 
 // Keepalive: tells the bridge whether the reviewer was active since last time.
