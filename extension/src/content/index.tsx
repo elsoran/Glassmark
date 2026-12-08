@@ -12,6 +12,7 @@ import { rpc } from "./rpc";
 import { Store, type Mode } from "./store";
 import { handleModeKey } from "./modes";
 import { listenForErrors, setZoom } from "./evidence";
+import { panelCSS, setPanel } from "./panel";
 
 
 function sheet(css: string): CSSStyleSheet | null {
@@ -36,12 +37,13 @@ class Overlay {
     this.host = document.createElement("glassmark-root");
     this.host.setAttribute("style", "all: initial; position: fixed; inset: 0; pointer-events: none; z-index: 2147483647;");
     this.root = this.host.attachShadow({ mode: __DEV__ ? "open" : "closed" });
-    const sheets = [sheet(glassCSS), sheet(overlayCSS)].filter((x): x is CSSStyleSheet => !!x);
-    if (sheets.length === 2) {
+    const css = [glassCSS, overlayCSS, panelCSS];
+    const sheets = css.map(sheet).filter((x): x is CSSStyleSheet => !!x);
+    if (sheets.length === css.length) {
       this.root.adoptedStyleSheets = sheets;
     } else {
       const style = document.createElement("style");
-      style.textContent = glassCSS + overlayCSS;
+      style.textContent = css.join("");
       this.root.append(style);
     }
     this.stage = document.createElement("div");
@@ -52,7 +54,7 @@ class Overlay {
     this.store.root = this.root;
   }
 
-  mount(): void {
+  mount(openPanel = false): void {
     document.documentElement.append(this.host);
     this.show();
     render(<App store={this.store} />, this.stage);
@@ -65,6 +67,7 @@ class Overlay {
     rpc<{ emulated: boolean; mobile: boolean }>({ t: "viewportState" }).then((vp) => vp && this.store.set({ vp }));
     rpc<Snapshot>({ t: "snapshot" }).then((s) => s && this.apply(s));
     rpc<Item[]>({ t: "items", site: location.origin }).then((items) => items && this.store.set({ items }));
+    if (openPanel) setPanel(this.store, true);
   }
 
   show(): void {
@@ -189,6 +192,7 @@ class Overlay {
 
   private lastHidden = false;
   private sync(): void {
+    this.stage.toggleAttribute("data-panel", this.store.state.panel);
     const h = this.store.state.hidden;
     if (h !== this.lastHidden) {
       this.lastHidden = h;
@@ -219,6 +223,11 @@ class Overlay {
           break;
         case "viewport":
           this.store.set({ vp: { emulated: msg.state.emulated, mobile: msg.state.mobile } });
+          break;
+        case "panel":
+          // From the panel's close button or Escape, or the service worker.
+          setPanel(this.store, msg.open);
+          if (!msg.open) (document.activeElement as HTMLElement | null)?.blur?.();
           break;
       }
     };
@@ -283,6 +292,7 @@ class Overlay {
     switch (action) {
       case "escape":
         if (st.help) this.store.set({ help: false });
+        else if (st.panel) setPanel(this.store, false);
         else if (st.draft || st.openItem) this.store.set({ draft: null, openItem: null });
         else setMode("mouse");
         break;
@@ -297,7 +307,7 @@ class Overlay {
         sendAll(this.store);
         break;
       case "panel":
-        rpc({ t: "openPanel" });
+        setPanel(this.store, !st.panel);
         break;
       case "hide":
         this.store.set({ hidden: !st.hidden });
@@ -328,12 +338,12 @@ class Overlay {
 async function boot(): Promise<void> {
   if (window.__glassmark) return;
   window.__glassmark = true;
-  const r = await rpc<{ arm: boolean }>({ t: "shouldArm" }).catch(() => ({ arm: false }));
+  const r = await rpc<{ arm: boolean; panel?: boolean }>({ t: "shouldArm" }).catch(() => ({ arm: false, panel: false }));
   if (!r?.arm) {
     window.__glassmark = false;
     return;
   }
-  const start = () => new Overlay().mount();
+  const start = () => new Overlay().mount(!!r.panel);
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true });
   else start();
 }

@@ -1,4 +1,4 @@
-// "Install the Glassmark app" block shared by the welcome page and side panel.
+// "Install the Glassmark app" block shared by the welcome page and panel.
 import { useState } from "preact/hooks";
 
 export const RELEASES = "https://github.com/elsoran/glassmark/releases/latest/download";

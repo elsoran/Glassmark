@@ -1,4 +1,4 @@
-// Extension pages (side panel, welcome): accent gradient backdrop + glass cards.
+// Extension pages (panel, welcome): accent gradient backdrop + glass cards.
 export const pageCSS = /* css */ `
 html, body { margin: 0; min-height: 100%; }
 body { font: 13px/1.4 system-ui, -apple-system, "Segoe UI Variable", "Segoe UI", sans-serif; }

@@ -1,6 +1,6 @@
 // Launches Chrome for Testing with the unpacked extension and the bridge
 // registered for a throwaway profile, plus a fixture site.
-import { chromium, type BrowserContext, type Page, type Worker } from "@playwright/test";
+import { chromium, expect, type BrowserContext, type FrameLocator, type Page, type Worker } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
@@ -164,7 +164,21 @@ export async function waitForLink(env: Env): Promise<string> {
   throw new Error("no session link");
 }
 
-export async function openPanel(env: Env, page: Page): Promise<Page> {
+/** Open the in-page slide-over panel (L) on an armed tab and return its frame. */
+export async function openPanel(_env: Env, page: Page): Promise<FrameLocator> {
+  await page.bringToFront();
+  const slide = overlay(page).getByTestId("slideover");
+  if ((await slide.count()) === 0 || (await slide.getAttribute("data-open")) === null) await page.keyboard.press("l");
+  await expect(slide).toHaveAttribute("data-open", "");
+  // Wait for the slide-in to finish so clicks land where the buttons end up.
+  await expect.poll(() => slide.evaluate((el) => getComputedStyle(el).transform)).toBe("none");
+  const frame = slide.frameLocator("iframe");
+  await expect(frame.getByTestId("session-card")).toBeVisible();
+  return frame;
+}
+
+/** The panel as a plain extension tab, pinned to a page's tab. */
+export async function openPanelTab(env: Env, page: Page): Promise<Page> {
   const id = await tabIdOf(env, page);
   const panel = await env.ctx.newPage();
   await panel.goto(`chrome-extension://${EXTENSION_ID}/sidepanel/index.html?tab=${id}`);

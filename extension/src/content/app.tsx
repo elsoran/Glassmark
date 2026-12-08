@@ -6,6 +6,7 @@ import { ulid } from "../shared/ulid";
 import { elementAt, elementContext, resolveSelector, selectorFor } from "./context";
 import { collectEvidence, currentViewport, type Shot } from "./evidence";
 import { rpc } from "./rpc";
+import { SlideOver, setPanel } from "./panel";
 import { isLocalhost, screenshotsOn } from "../shared/settings";
 import { type Draft, type Mode, type Store, useStore } from "./store";
 import { DrawLayer, PickLayer, SavedDrawings, TextLayer } from "./modes";
@@ -112,6 +113,7 @@ export function App({ store }: { store: Store }) {
       {s.help && <Help store={store} />}
       <AskErrorCapture store={store} />
       {s.toast && <div class="toast glass">{s.toast}</div>}
+      <SlideOver store={store} />
     </>
   );
 }
@@ -408,7 +410,7 @@ function Toolbar({ store }: { store: Store }) {
         </span>
       )}
       {status && <span class="label">{status}</span>}
-      <button class="btn" title="Side panel (L)" onClick={() => rpc({ t: "openPanel" })}>
+      <button class="btn" title="Panel (L)" aria-pressed={s.panel} onClick={() => setPanel(store, !s.panel)}>
         ☰
       </button>
       <button class="btn" title="Keys (?)" onClick={() => store.set((st) => ({ help: !st.help }))}>
@@ -540,7 +542,7 @@ const HELP: [string, string][] = [
   ["D", "Draw: F pen, R box, A arrow, B blur, Z undo, Enter to comment"],
   ["T", "Text: select text and type the replacement"],
   ["S", "Send drafts"],
-  ["L", "Side panel"],
+  ["L", "Panel"],
   ["H", "Hide or show markup"],
   ["1–6, 0", "Viewport presets, restore"],
   ["[ ] { }", "Narrow or widen by 10 / 100 px"],

@@ -1,4 +1,4 @@
-// Messages between the content script, side panel, welcome page and service worker.
+// Messages between the content script, panel, welcome page and service worker.
 import type { Item, Rect } from "./item";
 import type { SessionState } from "./protocol";
 import type { Settings } from "./settings";
@@ -25,7 +25,8 @@ export type Request =
   | { t: "reopen"; id: string; note?: string }
   | { t: "discard"; id: string }
   | { t: "activity" }
-  | { t: "openPanel" }
+  | { t: "panelToken"; token: string }
+  | { t: "panelCheck"; tabId: number | null; token: string; framed: boolean }
   | { t: "endSession" }
   | { t: "setSettings"; patch: Partial<Settings> }
   | { t: "alwaysOn"; origin: string; on: boolean }
@@ -41,6 +42,9 @@ export type Request =
   | { t: "copyPrompt" }
   | { t: "shouldArm" };
 
+/** Panel page → its tab's overlay (chrome.tabs.sendMessage), and service worker → overlay. */
+export type PanelMessage = { t: "panel"; open: boolean };
+
 /** Service worker → content / pages (broadcast). */
 export type Broadcast =
   | { t: "state"; snapshot: Snapshot }
@@ -50,4 +54,5 @@ export type Broadcast =
   | { t: "disarm" }
   | { t: "focusItem"; id: string }
   | { t: "command"; command: "send" }
-  | { t: "viewport"; state: ViewportState };
+  | { t: "viewport"; state: ViewportState }
+  | PanelMessage;

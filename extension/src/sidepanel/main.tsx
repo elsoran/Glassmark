@@ -1,18 +1,27 @@
-// Side panel: session and agent prompt, Batch/Live, marks for the current site, settings.
+// Panel: session and agent prompt, Batch/Live, marks for the current site, settings.
+// Shown in the overlay's slide-over (framed, see ../shared/panel.ts) or as a tab (?tab=<id>).
 import { render } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { glassCSS } from "../ui/glass.css";
 import { pageCSS } from "../ui/page.css";
 import { InstallApp } from "../ui/install";
 import { STATUS_LABEL, sortForList, tone, type Item } from "../shared/item";
-import type { Broadcast, Request, Snapshot } from "../shared/messages";
+import type { Broadcast, PanelMessage, Request, Snapshot } from "../shared/messages";
 import { errorCaptureOn, screenshotsOn, withDefaults, type Settings } from "../shared/settings";
+import { panelParams } from "../shared/panel";
 
 const style = document.createElement("style");
 style.textContent = glassCSS + pageCSS;
 document.head.append(style);
 
 const rpc = <T,>(r: Request) => chrome.runtime.sendMessage(r) as Promise<T>;
+
+const params = panelParams(location, window.top !== window);
+
+/** Close the slide-over this panel is framed in. */
+function closePanel(): void {
+  if (params.framed && params.tabId !== null) chrome.tabs.sendMessage(params.tabId, { t: "panel", open: false } satisfies PanelMessage).catch(() => {});
+}
 
 type Filter = "open" | "needs" | "resolved" | "all";
 const FILTERS: [Filter, string][] = [
@@ -41,8 +50,8 @@ export function filterItems(items: Item[], f: Filter): Item[] {
 function useActiveTab(): chrome.tabs.Tab | null {
   const [tab, setTab] = useState<chrome.tabs.Tab | null>(null);
   useEffect(() => {
-    // ?tab=<id> pins the panel to a tab (used when the panel is opened as a page).
-    const pinned = Number(new URLSearchParams(location.search).get("tab"));
+    // ?tab=<id> pins the panel to a tab (always, when framed in the slide-over).
+    const pinned = params.tabId;
     const refresh = () =>
       pinned
         ? chrome.tabs.get(pinned).then(setTab, () => setTab(null))
@@ -101,6 +110,14 @@ function Panel() {
 
   return (
     <div class="gm-page" data-appearance={dark ? "dark" : "light"} data-theme={s.theme} style={{ "--accent": s.accent }}>
+      {params.framed && (
+        <div class="row between panel-head">
+          <strong>Glassmark</strong>
+          <button class="btn" aria-label="Close panel" title="Close (Esc)" onClick={closePanel}>
+            ✕
+          </button>
+        </div>
+      )}
       <div class="row between">
         <div class="seg glass" role="radiogroup" aria-label="Send mode">
           <button class="btn" aria-pressed={s.sendMode === "batch"} onClick={() => setSettings({ sendMode: "batch" })}>
@@ -123,7 +140,7 @@ function Panel() {
         <>
           <div class="row between">
             <strong>Marks on {new URL(site).host}</strong>
-            {tab?.id !== undefined && (
+            {tab?.id !== undefined && !params.framed && (
               <button class="btn" onClick={() => rpc({ t: "armTab", tabId: tab.id! })}>
                 Arm this tab
               </button>
@@ -187,7 +204,12 @@ function SessionCard({ snap }: { snap: Snapshot }) {
             <button
               class="btn primary"
               onClick={async () => {
-                await navigator.clipboard.writeText(se.prompt);
+                // The page's permissions policy can block the clipboard in a frame; then copy via the service worker.
+                const ok = await navigator.clipboard.writeText(se.prompt).then(
+                  () => true,
+                  () => rpc<{ ok: boolean }>({ t: "copyPrompt" }).then((r) => !!r?.ok),
+                );
+                if (!ok) return;
                 setCopied(true);
                 setTimeout(() => setCopied(false), 1500);
               }}
@@ -316,7 +338,13 @@ function SiteSettings({ site, settings }: { site: string; settings: Settings }) 
             const on = (e.target as HTMLInputElement).checked;
             if (on) {
               // All-site access, because captureVisibleTab needs <all_urls> (or a toolbar click) once the page navigates.
-              const ok = await chrome.permissions.request({ origins: ["<all_urls>"] });
+              const ok = await chrome.permissions.request({ origins: ["<all_urls>"] }).catch(() => null);
+              if (ok === null) {
+                // Some browsers refuse permission prompts from a framed page; ask from a tab instead.
+                (e.target as HTMLInputElement).checked = false;
+                chrome.tabs.create({ url: chrome.runtime.getURL(`sidepanel/index.html?tab=${params.tabId ?? ""}`) });
+                return;
+              }
               if (!ok) return;
             }
             await rpc({ t: "alwaysOn", origin: site, on });
@@ -426,7 +454,7 @@ function GeneralSettings({ settings }: { settings: Settings }) {
 }
 
 const KEY_LABELS: Record<string, string> = {
-  mouse: "Mouse", comment: "Comment", pick: "Pick", draw: "Draw", text: "Text", send: "Send drafts", panel: "Side panel",
+  mouse: "Mouse", comment: "Comment", pick: "Pick", draw: "Draw", text: "Text", send: "Send drafts", panel: "Panel",
   hide: "Hide markup", help: "Key help", passthrough: "Pass next key", viewportRestore: "Restore viewport",
   narrow10: "Narrower 10 px", widen10: "Wider 10 px", narrow100: "Narrower 100 px", widen100: "Wider 100 px",
   swap: "Swap width and height", exactWidth: "Exact width",
@@ -467,4 +495,12 @@ function KeyMap({ settings, set }: { settings: Settings; set: (p: Partial<Settin
   );
 }
 
-render(<Panel />, document.getElementById("app")!);
+addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !e.defaultPrevented) closePanel();
+});
+
+// A framed panel renders only for the overlay that registered its token; on any other site it stays blank.
+rpc<{ ok: boolean }>({ t: "panelCheck", tabId: params.tabId, token: params.token, framed: params.framed }).then(
+  (r) => r?.ok && render(<Panel />, document.getElementById("app")!),
+  () => {},
+);

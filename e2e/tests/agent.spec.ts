@@ -97,7 +97,7 @@ test("with questions off, ask is gone from the index and the tool list", async (
   await client.close();
 });
 
-test("reopen from the side panel sends the item back with the note", async () => {
+test("reopen from the panel sends the item back with the note", async () => {
   const page = await openSite(env);
   await arm(env, page);
   const link = await waitForLink(env);
