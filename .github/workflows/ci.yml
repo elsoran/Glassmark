@@ -1,16 +1,44 @@
 name: ci
+
+# Actions minutes are limited, so CI runs only when it is needed:
+# - pull requests to main that change code (not docs), on Linux only;
+# - by hand on all three OSes, before a release:
+#     gh workflow run ci -R elsoran/glassmark --ref main
+# Pushes to main don't run it again (the pull request already did), draft pull
+# requests are skipped, and a new push cancels the run it replaces.
 on:
-  push:
-    branches: [main]
   pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "bridge/**"
+      - "extension/**"
+      - "e2e/**"
+      - "protocol/**"
+      - "install/**"
+      - ".github/workflows/ci.yml"
+  workflow_dispatch:
+    inputs:
+      all-os:
+        description: "Also run on macOS and Windows"
+        type: boolean
+        default: true
+
 permissions:
   contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   bridge:
+    if: ${{ !github.event.pull_request.draft }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: ${{ fromJSON(inputs.all-os && '["ubuntu-latest", "macos-latest", "windows-latest"]' || '["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -36,6 +64,8 @@ jobs:
         run: install/test-install.sh "$RUNNER_TEMP/glassmark"
 
   extension:
+    if: ${{ !github.event.pull_request.draft }}
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -55,10 +85,11 @@ jobs:
 
   e2e:
     needs: [bridge, extension]
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: ${{ fromJSON(inputs.all-os && '["ubuntu-latest", "macos-latest", "windows-latest"]' || '["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
