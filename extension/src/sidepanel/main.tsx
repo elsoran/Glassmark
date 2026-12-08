@@ -113,9 +113,14 @@ function Panel() {
       {params.framed && (
         <div class="row between panel-head">
           <strong>Glassmark</strong>
-          <button class="btn" aria-label="Close panel" title="Close (Esc)" onClick={closePanel}>
-            ✕
-          </button>
+          <span class="row">
+            <button class="btn" title="Turn Glassmark off on this tab (Alt+Shift+G)" onClick={() => params.tabId !== null && rpc({ t: "disarmTab", tabId: params.tabId })}>
+              Turn off
+            </button>
+            <button class="btn" aria-label="Close panel" title="Close (Esc)" onClick={closePanel}>
+              ✕
+            </button>
+          </span>
         </div>
       )}
       <div class="row between">

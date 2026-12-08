@@ -76,7 +76,7 @@ const manifest = {
   // Pins the extension ID for unpacked and release-zip installs (see docs/DECISIONS.md).
   key: fs.readFileSync(path.join(root, "manifest-key.txt"), "utf8").trim(),
   icons,
-  action: { default_title: "Glassmark: arm this tab (Alt+Shift+G)", default_icon: icons },
+  action: { default_title: "Glassmark: arm this tab, or open its panel (Alt+Shift+G turns it off)", default_icon: icons },
   background: { service_worker: "background.js", type: "module" },
   permissions: ["activeTab", "scripting", "storage", "nativeMessaging", "notifications", "offscreen", "clipboardWrite"],
   // The overlay frames the panel page in its slide-over. A framed panel renders

@@ -58,6 +58,8 @@ Glassmark keys work on armed tabs when you're not typing in a field. Page shortc
 | `` ` `` | Pass the next key to the page |
 | `Alt+Shift+G` / `Alt+Shift+S` / `Alt+Shift+Q` | Arm or disarm the tab / send / end the session |
 
+On an armed tab, the Glassmark toolbar button opens and closes the panel.
+
 You can also drag the right edge of the viewport. Widths below 500 px use Chrome's page emulation; the first time, Glassmark asks for that permission in a small window and Chrome shows a bar while it's on.
 
 ## Handing off to an agent

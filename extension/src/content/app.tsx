@@ -6,7 +6,7 @@ import { ulid } from "../shared/ulid";
 import { elementAt, elementContext, resolveSelector, selectorFor } from "./context";
 import { collectEvidence, currentViewport, type Shot } from "./evidence";
 import { rpc } from "./rpc";
-import { SlideOver, setPanel } from "./panel";
+import { SlideOver } from "./panel";
 import { isLocalhost, screenshotsOn } from "../shared/settings";
 import { type Draft, type Mode, type Store, useStore } from "./store";
 import { DrawLayer, PickLayer, SavedDrawings, TextLayer } from "./modes";
@@ -410,9 +410,6 @@ function Toolbar({ store }: { store: Store }) {
         </span>
       )}
       {status && <span class="label">{status}</span>}
-      <button class="btn" title="Panel (L)" aria-pressed={s.panel} onClick={() => setPanel(store, !s.panel)}>
-        ☰
-      </button>
       <button class="btn" title="Keys (?)" onClick={() => store.set((st) => ({ help: !st.help }))}>
         ?
       </button>

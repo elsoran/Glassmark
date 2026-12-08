@@ -32,6 +32,7 @@ export type Request =
   | { t: "alwaysOn"; origin: string; on: boolean }
   | { t: "errorCapture"; on: boolean }
   | { t: "armTab"; tabId: number }
+  | { t: "disarmTab"; tabId: number }
   | { t: "capture"; req: { rect: Rect; viewportWidth: number; redact: Rect[] } }
   | { t: "zoom" }
   | { t: "viewport"; op: ViewportOp }
@@ -43,7 +44,8 @@ export type Request =
   | { t: "shouldArm" };
 
 /** Panel page → its tab's overlay (chrome.tabs.sendMessage), and service worker → overlay. */
-export type PanelMessage = { t: "panel"; open: boolean };
+/** open: undefined toggles. */
+export type PanelMessage = { t: "panel"; open?: boolean };
 
 /** Service worker → content / pages (broadcast). */
 export type Broadcast =

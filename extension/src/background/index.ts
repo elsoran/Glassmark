@@ -410,8 +410,12 @@ chrome.runtime.onInstalled.addListener((d) => {
   if (d.reason === "install") chrome.tabs.create({ url: chrome.runtime.getURL("welcome/index.html") });
 });
 
-chrome.action.onClicked.addListener((tab) => {
-  toggleArm(tab);
+// The toolbar icon arms the tab; on an armed tab it opens or closes the panel.
+// Alt+Shift+G (and the panel's "Turn off") disarm.
+chrome.action.onClicked.addListener(async (tab) => {
+  await armedReady;
+  if (tab.id !== undefined && armed.has(tab.id)) chrome.tabs.sendMessage(tab.id, { t: "panel" } satisfies Broadcast).catch(() => {});
+  else await arm(tab);
 });
 
 chrome.commands.onCommand.addListener(async (command, tab) => {
@@ -513,6 +517,9 @@ async function handle(msg: Request, sender: chrome.runtime.MessageSender): Promi
       const tokens = await panelTokens();
       return { ok: panelAllowed(p, p.tabId === null ? undefined : tokens[p.tabId]) };
     }
+    case "disarmTab":
+      await disarm(msg.tabId);
+      return {};
     case "focusItem":
       chrome.tabs.sendMessage(msg.tabId, { t: "focusItem", id: msg.id } satisfies Broadcast).catch(() => {});
       return {};

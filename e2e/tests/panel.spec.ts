@@ -34,6 +34,17 @@ test("the panel slides over from the right and keeps keys from the page", async 
   await expect(overlay(page).getByTestId("slideover")).not.toHaveAttribute("data-open", "");
 });
 
+test("Turn off in the panel disarms the tab", async () => {
+  const page = await openSite(env);
+  await arm(env, page);
+  await waitForLink(env);
+  const panel = await openPanel(env, page);
+  await panel.getByRole("button", { name: "Turn off" }).click();
+  await expect(overlay(page)).toHaveCount(0);
+  await page.keyboard.press("c");
+  expect(await page.evaluate(() => (window as unknown as { pageKeys: string[] }).pageKeys)).toEqual(["c"]);
+});
+
 test("a page that frames the panel itself gets a blank page", async () => {
   const page = await openSite(env);
   await arm(env, page);

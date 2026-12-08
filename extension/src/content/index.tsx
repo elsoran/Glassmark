@@ -225,9 +225,9 @@ class Overlay {
           this.store.set({ vp: { emulated: msg.state.emulated, mobile: msg.state.mobile } });
           break;
         case "panel":
-          // From the panel's close button or Escape, or the service worker.
-          setPanel(this.store, msg.open);
-          if (!msg.open) (document.activeElement as HTMLElement | null)?.blur?.();
+          // From the panel's close button or Escape, or the toolbar icon (toggle).
+          setPanel(this.store, msg.open ?? !this.store.state.panel);
+          if (!this.store.state.panel) (document.activeElement as HTMLElement | null)?.blur?.();
           break;
       }
     };
