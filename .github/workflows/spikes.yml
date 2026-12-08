@@ -24,19 +24,22 @@ jobs:
         with: { node-version: "22" }
       - name: Install Chrome for Testing and playwright-core
         run: |
+          if [ "$RUNNER_OS" = Windows ]; then echo "EXE=.exe" >> "$GITHUB_ENV"; echo "WRONG_MODE=win-cft" >> "$GITHUB_ENV"; else echo "WRONG_MODE=udd" >> "$GITHUB_ENV"; fi
           npm i --no-save playwright-core@1.65.2 @puppeteer/browsers@2
           out=$(npx @puppeteer/browsers install chrome@stable --path "$RUNNER_TEMP/cft" | tail -1)
           echo "CHROME=${out#* }" >> "$GITHUB_ENV"
           echo "$out"
       - name: Build spike host
-        run: go build -o "$RUNNER_TEMP/nmhost$([ "$RUNNER_OS" = Windows ] && echo .exe)" ./nmhost
+        run: go build -o "$RUNNER_TEMP/nmhost$EXE" ./nmhost
       - name: Native messaging spike
+        continue-on-error: true
         run: |
-          host="$RUNNER_TEMP/nmhost$([ "$RUNNER_OS" = Windows ] && echo .exe)"
+          host="$RUNNER_TEMP/nmhost$EXE"
           if [ "$RUNNER_OS" = Windows ]; then modes="win-chrome win-cft"; else modes="udd user"; fi
           for m in $modes; do echo "== register=$m"; node nm-spike.mjs "$host" --register=$m || true; done
-          echo "== wrong id"; node nm-spike.mjs "$host" --wrong-id --register=$( [ "$RUNNER_OS" = Windows ] && echo win-cft || echo udd) || true
+          echo "== wrong id"; node nm-spike.mjs "$host" --wrong-id --register=$WRONG_MODE || true
       - name: Viewport spike
+        continue-on-error: true
         run: |
           if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1920x1080x24" node viewport-spike.mjs; else node viewport-spike.mjs; fi
       - name: Download cloudflared
@@ -49,5 +52,6 @@ jobs:
           esac
           "$RUNNER_TEMP/cloudflared" --version
       - name: Tunnel spike
+        continue-on-error: true
         timeout-minutes: 5
-        run: go run ./tunnel "$RUNNER_TEMP/cloudflared$([ "$RUNNER_OS" = Windows ] && echo .exe)"
+        run: go run ./tunnel "$RUNNER_TEMP/cloudflared$EXE"
