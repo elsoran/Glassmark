@@ -201,7 +201,7 @@ Lean by default; `?detail=full` adds computed styles, trimmed outerHTML and ance
 ```md
 # Item 01JF8Q… · text · sent
 Page: https://staging.example.dev/tickets/42 · viewport 375×812 @2x, emulated, light
-Reviewer: Change to "Save and close" and keep it on one line at 375px.
+Comment: Change to "Save and close" and keep it on one line at 375px.
 Target: [data-testid="ticket-save"] · button "Save changes"
 Text change: "Save changes" → "Save and close"
 Errors (last 60s): TypeError: Cannot read properties of undefined (reading 'priority') at TicketForm.tsx:88 · POST /api/tickets/42 → 500

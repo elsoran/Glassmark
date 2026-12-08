@@ -66,7 +66,7 @@ test("comment, send, and a full agent round trip", async () => {
   await expect.poll(async () => (await session(env))?.agentConnected).toBe(true);
 
   const details = await agent.get(`items/${id}`);
-  expect(details.text).toContain("Reviewer: Card padding is cramped on mobile; match the list view.");
+  expect(details.text).toContain("Comment: Card padding is cramped on mobile; match the list view.");
   expect(details.text).toContain('[data-testid=\\"card\\"]'.replace(/\\/g, ""));
 
   // Claim shows "agent working" on the pin; ask shows "?" and a panel question.

@@ -126,7 +126,7 @@ test("text: live edit with before/after images, re-applied after a re-render, to
   const { id, details } = await sendAndRead(page, link);
   expect(details).toMatch(/· text · sent/);
   expect(details).toContain('Text change: <page>"Tickets"</page> → "Support tickets"');
-  expect(details).toContain("Reviewer: Say what kind of tickets these are");
+  expect(details).toContain("Comment: Say what kind of tickets these are");
   expect(details).toContain(`Images: items/${id}/before.png · items/${id}/after.png`);
 
   // Changed some other way: the edit is marked stale.

@@ -31,9 +31,16 @@ func TestValidBlob(t *testing.T) {
 }
 
 func TestValidate(t *testing.T) {
-	it := Item{ID: "01JF8Q7Z3K4M5N6P7Q8R9S0T1V", Kind: "comment"}
+	it := Item{ID: "01JF8Q7Z3K4M5N6P7Q8R9S0T1V", Kind: "comment", Comment: "Make it bigger"}
 	if err := it.Validate(); err != nil {
 		t.Fatal(err)
+	}
+	for _, c := range []string{"", "  \n\t"} {
+		empty := it
+		empty.Comment = c
+		if empty.Validate() == nil {
+			t.Errorf("comment %q accepted", c)
+		}
 	}
 	bad := it
 	bad.Kind = "nope"

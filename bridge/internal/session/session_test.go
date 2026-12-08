@@ -34,7 +34,7 @@ func TestWaitReturnsSentItemsAndReplies(t *testing.T) {
 	got := make(chan []Event, 1)
 	go func() { got <- s.Wait(5*time.Second, nil) }()
 	time.Sleep(50 * time.Millisecond)
-	if _, err := s.Upsert(&item.Item{ID: id1, Kind: "comment", Status: item.Draft}); err != nil {
+	if _, err := s.Upsert(&item.Item{ID: id1, Kind: "comment", Status: item.Draft, Comment: "x"}); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -73,7 +73,7 @@ func TestIndexReadAdvancesCursor(t *testing.T) {
 	s := newSession(t)
 	var connected int
 	s.AgentConnected = func() { connected++ }
-	s.Upsert(&item.Item{ID: id1, Kind: "comment", Status: item.Sent})
+	s.Upsert(&item.Item{ID: id1, Kind: "comment", Status: item.Sent, Comment: "x"})
 	s.MarkIndexRead()
 	s.MarkIndexRead()
 	if connected != 1 {
@@ -86,7 +86,7 @@ func TestIndexReadAdvancesCursor(t *testing.T) {
 
 func TestAgentRules(t *testing.T) {
 	s := newSession(t)
-	s.Upsert(&item.Item{ID: id1, Kind: "comment", Status: item.Draft})
+	s.Upsert(&item.Item{ID: id1, Kind: "comment", Status: item.Draft, Comment: "x"})
 	if _, err := s.Claim(id1); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("agents must not see drafts: %v", err)
 	}
@@ -123,7 +123,7 @@ func TestIdleTimer(t *testing.T) {
 	}
 	// A claimed item pauses the timer, capped at two hours.
 	s.Activity()
-	s.Upsert(&item.Item{ID: id1, Kind: "comment", Status: item.Sent})
+	s.Upsert(&item.Item{ID: id1, Kind: "comment", Status: item.Sent, Comment: "x"})
 	s.Claim(id1)
 	now = time.Now()
 	if s.IdleExpired(now.Add(time.Hour)) {

@@ -4,6 +4,7 @@ package item
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -182,6 +183,9 @@ func (it *Item) Validate() error {
 		if !errTyp[e.Type] {
 			return fmt.Errorf("item: bad error type %q", e.Type)
 		}
+	}
+	if strings.TrimSpace(it.Comment) == "" {
+		return errors.New("item: comment required")
 	}
 	if len(it.Comment) > 20000 {
 		return errors.New("item: comment too long")
