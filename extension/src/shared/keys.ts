@@ -69,6 +69,28 @@ export function buildKeyMap(keys: Record<string, string>): Map<string, Action> {
   return m;
 }
 
+/**
+ * The event path for a key event, seen from outside Glassmark's shadow root.
+ * A closed shadow root hides its nodes from composedPath() for listeners on
+ * the page (the path starts at the host), so the focused Glassmark field is
+ * added back from the root's activeElement, through nested shadow roots.
+ */
+export function keyEventPath(
+  e: { composedPath(): EventTarget[] },
+  host: EventTarget,
+  root: { activeElement: Element | null },
+): EventTarget[] {
+  const path = e.composedPath();
+  if (path[0] !== host) return path;
+  const inner: EventTarget[] = [];
+  let el: Element | null = root.activeElement;
+  while (el) {
+    inner.unshift(el);
+    el = (el as Element & { shadowRoot?: ShadowRoot | null }).shadowRoot?.activeElement ?? null;
+  }
+  return [...inner, ...path];
+}
+
 export interface KeyState {
   armed: boolean;
   mode: string;

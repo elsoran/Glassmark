@@ -2,7 +2,7 @@
 import { render } from "preact";
 import { glassCSS } from "../ui/glass.css";
 import { legibleAlpha, pageColorAt, parseColor } from "../ui/contrast";
-import { buildKeyMap, resolveKey, type Action } from "../shared/keys";
+import { buildKeyMap, isEditableTarget, keyEventPath, resolveKey, type Action } from "../shared/keys";
 import type { Broadcast, Snapshot } from "../shared/messages";
 import type { Item } from "../shared/item";
 import { App, sendAll, upsert, viewport } from "./app";
@@ -258,6 +258,8 @@ class Overlay {
   private onKey(e: KeyboardEvent): void {
     const st = this.store.state;
     const site = st.snapshot.settings.sites[location.origin];
+    // Typing in an editable field (the page's or Glassmark's own) is never a shortcut.
+    if (isEditableTarget(keyEventPath(e, this.host, this.root))) return;
     // Mode-specific keys first (draw tools, pick navigation, text toggle).
     if (handleModeKey(this, e)) {
       e.preventDefault();

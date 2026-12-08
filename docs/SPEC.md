@@ -91,7 +91,7 @@ Toolbar shows current `width × height · dpr`. Keys: `1`–`6` presets (375, 43
 - `H` hides/shows all markup. `?` shows the key help.
 
 ### 5.5 Keyboard rules
-- Glassmark keys are active only on armed tabs and only when focus is not editable (input, textarea, select, contenteditable, or Glassmark's own fields), resolved through `composedPath()`.
+- Glassmark keys are active only on armed tabs and only when focus is not editable (input, textarea, select, contenteditable, or Glassmark's own fields), resolved through `composedPath()` plus the focused element inside the overlay's closed shadow root, which `composedPath()` hides from page listeners.
 - Listen on `window` in the capture phase. For mapped keys only, `preventDefault()` + `stopImmediatePropagation()` so page shortcuts don't fire. Ignore events with Ctrl/Meta held or `isComposing`.
 - `` ` `` passes the next key to the page. Sites can be set to "pass single keys through in Mouse mode". All keys are remappable.
 - `chrome.commands` (modifier required by Chrome): `Alt+Shift+G` arm/disarm, `Alt+Shift+S` send, `Alt+Shift+Q` end session.

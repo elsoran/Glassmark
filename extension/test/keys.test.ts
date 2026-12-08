@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildKeyMap, isEditableTarget, resolveKey, type KeyLike, type KeyState } from "../src/shared/keys";
+import { buildKeyMap, isEditableTarget, keyEventPath, resolveKey, type KeyLike, type KeyState } from "../src/shared/keys";
 import { DEFAULT_KEYS } from "../src/shared/settings";
 
 const map = buildKeyMap(DEFAULT_KEYS);
@@ -60,5 +60,29 @@ describe("resolveKey", () => {
   it("supports remapping", () => {
     const m = buildKeyMap({ ...DEFAULT_KEYS, comment: "k" });
     expect(resolveKey(ev("k"), st, m)).toBe("comment");
+  });
+});
+
+describe("keyEventPath", () => {
+  it("finds a focused field inside a closed shadow root", () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = host.attachShadow({ mode: "closed" });
+    const field = document.createElement("textarea");
+    root.append(field);
+    field.focus();
+    // From the page, a closed root's path starts at its host.
+    const e = { composedPath: () => [host, document.body, document] };
+    expect(isEditableTarget(e.composedPath())).toBe(false);
+    expect(isEditableTarget(keyEventPath(e, host, root))).toBe(true);
+    host.remove();
+  });
+
+  it("leaves page events and unfocused overlays alone", () => {
+    const host = document.createElement("div");
+    const root = host.attachShadow({ mode: "closed" });
+    const page = { composedPath: () => [document.body, document] };
+    expect(keyEventPath(page, host, root)).toEqual([document.body, document]);
+    expect(isEditableTarget(keyEventPath({ composedPath: () => [host, document.body] }, host, root))).toBe(false);
   });
 });
