@@ -1,0 +1,53 @@
+name: spikes
+on:
+  workflow_dispatch:
+  push:
+    paths: ["docs/spikes/code/**", ".github/workflows/spikes.yml"]
+permissions:
+  contents: read
+jobs:
+  spike:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: docs/spikes/code
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with: { go-version: "1.24" }
+      - uses: actions/setup-node@v5
+        with: { node-version: "22" }
+      - name: Install Chrome for Testing and playwright-core
+        run: |
+          npm i --no-save playwright-core@1.65.2 @puppeteer/browsers@2
+          out=$(npx @puppeteer/browsers install chrome@stable --path "$RUNNER_TEMP/cft" | tail -1)
+          echo "CHROME=${out#* }" >> "$GITHUB_ENV"
+          echo "$out"
+      - name: Build spike host
+        run: go build -o "$RUNNER_TEMP/nmhost$([ "$RUNNER_OS" = Windows ] && echo .exe)" ./nmhost
+      - name: Native messaging spike
+        run: |
+          host="$RUNNER_TEMP/nmhost$([ "$RUNNER_OS" = Windows ] && echo .exe)"
+          if [ "$RUNNER_OS" = Windows ]; then modes="win-chrome win-cft"; else modes="udd user"; fi
+          for m in $modes; do echo "== register=$m"; node nm-spike.mjs "$host" --register=$m || true; done
+          echo "== wrong id"; node nm-spike.mjs "$host" --wrong-id --register=$( [ "$RUNNER_OS" = Windows ] && echo win-cft || echo udd) || true
+      - name: Viewport spike
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1920x1080x24" node viewport-spike.mjs; else node viewport-spike.mjs; fi
+      - name: Download cloudflared
+        run: |
+          base=https://github.com/cloudflare/cloudflared/releases/latest/download
+          case "$RUNNER_OS" in
+            Linux) curl -fsSL -o "$RUNNER_TEMP/cloudflared" $base/cloudflared-linux-amd64; chmod +x "$RUNNER_TEMP/cloudflared";;
+            macOS) curl -fsSL $base/cloudflared-darwin-arm64.tgz | tar -xz -C "$RUNNER_TEMP";;
+            Windows) curl -fsSL -o "$RUNNER_TEMP/cloudflared.exe" $base/cloudflared-windows-amd64.exe;;
+          esac
+          "$RUNNER_TEMP/cloudflared" --version
+      - name: Tunnel spike
+        timeout-minutes: 5
+        run: go run ./tunnel "$RUNNER_TEMP/cloudflared$([ "$RUNNER_OS" = Windows ] && echo .exe)"

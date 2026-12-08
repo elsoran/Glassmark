@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.output/
+.wxt/
+*.test
+/bridge/glassmark
+/bridge/glassmark.exe
+test-results/
+playwright-report/
