@@ -51,6 +51,7 @@ esac
 [ -f "$m" ] || fail "manifest not written" ok
 grep -q "chrome-extension://aflgfjllgfpgcapimgbblemfebaifbfj/" "$m" || fail "manifest origin" ok
 [ -x "$work/home-ok/.glassmark/bin/cloudflared" ] || fail "cloudflared not installed" ok
+grep -q "^glassmark-release ssh-ed25519 " "$work/home-ok/.glassmark/bin/allowed_signers" || fail "release key not recorded" ok
 echo "ok: happy path"
 
 cp "$rel/glassmark_${os}_${arch}" "$work/good"

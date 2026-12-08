@@ -83,7 +83,7 @@ The agent prompt is all an agent needs. The link's index lists the open items an
 - The link is public but unguessable (a new 32-byte secret each session), works only while the session is live, and its traffic passes through Cloudflare. Use Local only if screenshots must not leave your computer.
 - Screenshots hide password fields, blur boxes and any CSS selectors you add in Settings. Screenshots and error capture can be turned off per site.
 - Error capture records console errors, uncaught errors and failed requests (method, path without the query string, status), never bodies, headers or cookies. It's on for localhost and asks for other sites.
-- Data stays in `~/.glassmark` (Windows: `%LOCALAPPDATA%\Glassmark`). Resolved items are deleted after 30 days (configurable). No telemetry.
+- Data stays in `~/.glassmark` (Windows: `%LOCALAPPDATA%\Glassmark`). Resolved items are deleted after 30 days (configurable). No telemetry. Once a day, while a session runs, the app asks GitHub for the latest release number so the panel can say when an update is out; set `GLASSMARK_NO_UPDATE_CHECK=1` to turn that off.
 - Permissions: the extension works on a tab only after you arm it. "Always on for this site" asks for access to all sites, because Chrome only allows screenshots after a page loads with that access.
 
 ## Troubleshooting
@@ -92,6 +92,7 @@ The agent prompt is all an agent needs. The link's index lists the open items an
 glassmark doctor   # checks the app, cloudflared and each browser's registration
 glassmark status   # the current session and its link
 glassmark quit     # end the current session
+glassmark update   # install the latest release (verified like the installer)
 ```
 
 - **Welcome page says "Install the Glassmark app" after installing:** run `glassmark doctor`; it shows which browsers are registered. Reinstall with the command above if the manifest is missing or points elsewhere.

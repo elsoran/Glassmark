@@ -17,6 +17,7 @@ import (
 
 	"github.com/elsoran/glassmark/bridge/internal/nm"
 	"github.com/elsoran/glassmark/bridge/internal/tunnel"
+	"github.com/elsoran/glassmark/bridge/internal/update"
 )
 
 const origin = "chrome-extension://abcdefghijklmnopabcdefghijklmnop/"
@@ -292,4 +293,26 @@ func TestCheckHelloRepliesWithoutSession(t *testing.T) {
 	if _, err := os.Stat(RuntimePath(home)); !os.IsNotExist(err) {
 		t.Fatalf("a check must not start a session (control file: %v)", err)
 	}
+}
+
+func TestStateCarriesUpdate(t *testing.T) {
+	rel := &update.Release{Version: "9.0.0", URL: "https://example.com/releases/v9.0.0"}
+	h := start(t, localOnly(), func(c *Config) {
+		c.CheckUpdate = func(context.Context) *update.Release { return rel }
+	})
+	s := h.state(func(s State) bool { return s.Update != nil })
+	if *s.Update != *rel || s.Link == "" {
+		t.Fatalf("state %+v", s)
+	}
+	// Later state changes keep it.
+	resp, err := http.Get(s.Link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if s := h.state(func(s State) bool { return s.AgentConnected }); s.Update == nil || s.Update.Version != "9.0.0" {
+		t.Fatalf("state %+v", s)
+	}
+	h.toHost.Close()
+	<-h.done
 }

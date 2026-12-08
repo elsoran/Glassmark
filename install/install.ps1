@@ -72,6 +72,8 @@ try {
   New-Item -ItemType Directory -Force -Path $Home_ | Out-Null
   Move-Item -Force "$tmp\glassmark.exe" (Join-Path $Home_ 'glassmark.exe')
   Move-Item -Force "$tmp\cloudflared.exe" (Join-Path $Home_ 'cloudflared.exe')
+  # glassmark update checks new releases against this key.
+  Set-Content -Path (Join-Path $Home_ 'allowed_signers') -Value "$Signer $PubKey" -Encoding ascii
   Write-Host "Installed to $Home_"
 
   & (Join-Path $Home_ 'glassmark.exe') install --extension-id $ExtensionId
@@ -85,7 +87,7 @@ try {
     3 { Fail 'no supported browser found (Chrome, Edge, Brave, Chromium, Vivaldi)' }
     default { Fail "registering with the browser failed (run $Home_\glassmark.exe doctor)" }
   }
-  Write-Host "Command line: $Home_\glassmark.exe status | doctor | quit | uninstall"
+  Write-Host "Command line: $Home_\glassmark.exe status | doctor | update | quit | uninstall"
 } finally {
   Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
 }

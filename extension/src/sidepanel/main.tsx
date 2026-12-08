@@ -204,6 +204,14 @@ function SessionCard({ snap }: { snap: Snapshot }) {
           </div>
         </>
       )}
+      {se?.update && (
+        <div class="small muted" data-testid="update-notice">
+          Glassmark {se.update.version} is available: run <code>glassmark update</code>.{" "}
+          <a href={se.update.url} target="_blank" rel="noreferrer">
+            What's new
+          </a>
+        </div>
+      )}
     </div>
   );
 }
