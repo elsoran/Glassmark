@@ -21,6 +21,12 @@ $tmp = Join-Path ([IO.Path]::GetTempPath()) ("glassmark-" + [Guid]::NewGuid())
 New-Item -ItemType Directory -Path $tmp | Out-Null
 
 function Fetch($url, $out) {
+  # A local folder (or file:// URL) works too, e.g. a release downloaded with gh for a private repo.
+  if ($url -match '^(file:|[A-Za-z]:[\\/]|\\\\)') {
+    $path = $url -replace '^file:///?', ''
+    try { Copy-Item -LiteralPath $path -Destination $out -ErrorAction Stop } catch { Fail "download failed: $url" }
+    return
+  }
   try { Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $out } catch { Fail "download failed: $url" }
 }
 

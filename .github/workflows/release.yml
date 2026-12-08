@@ -108,6 +108,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --title "Glassmark $VERSION" --generate-notes \
-            dist/glassmark_* dist/glassmark-extension-*.zip dist/install.sh dist/install.ps1 \
-            dist/SHA256SUMS dist/SHA256SUMS.sig dist/cloudflared-version
+          files="dist/glassmark_* dist/glassmark-extension-*.zip dist/install.sh dist/install.ps1 dist/SHA256SUMS dist/SHA256SUMS.sig dist/cloudflared-version"
+          # The release may already exist if it was created on GitHub (which also creates the tag).
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" --clobber $files
+          else
+            gh release create "$GITHUB_REF_NAME" --title "Glassmark $VERSION" --generate-notes $files
+          fi
