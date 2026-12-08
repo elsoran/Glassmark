@@ -1,4 +1,4 @@
-// Screenshots and errors attached to new items (spec 6.1, 6.3).
+// Screenshots and errors attached to new items (ARCHITECTURE.md: Captured data).
 import type { CapturedError, Item, Rect, Viewport } from "../shared/item";
 import { rpc } from "./rpc";
 
@@ -24,11 +24,11 @@ export function listenForErrors(): void {
   listening = true;
   addEventListener("message", (e) => {
     if (e.source !== window) return;
-    const d = e.data as { __glassmark?: string; entry?: CapturedError; entries?: CapturedError[] };
-    if (d?.__glassmark === "error" && d.entry) add([d.entry]);
-    if (d?.__glassmark === "errors" && d.entries) add(d.entries);
+    const d = e.data as { __fastmark?: string; entry?: CapturedError; entries?: CapturedError[] };
+    if (d?.__fastmark === "error" && d.entry) add([d.entry]);
+    if (d?.__fastmark === "errors" && d.entries) add(d.entries);
   });
-  window.postMessage({ __glassmark: "errors?" }, "*");
+  window.postMessage({ __fastmark: "errors?" }, "*");
 }
 
 function valid(e: CapturedError): boolean {
@@ -89,17 +89,10 @@ export function cropRect(target: DOMRect | Rect | null, point: { x: number; y: n
   return { x, y, width: Math.max(1, Math.min(vw, r.x + r.width) - x), height: Math.max(1, Math.min(vh, r.y + r.height) - y) };
 }
 
-/** Regions to pixelate: password inputs and configured selectors, plus extra (blur boxes). */
-export function redactions(selectors: string[], extra: Rect[] = []): Rect[] {
-  const out = [...extra];
-  const sel = ["input[type=password]", ...selectors].join(",");
-  let els: Element[];
-  try {
-    els = Array.from(document.querySelectorAll(sel));
-  } catch {
-    els = Array.from(document.querySelectorAll("input[type=password]"));
-  }
-  for (const el of els) {
+/** Regions to pixelate: visible password inputs. */
+export function redactions(): Rect[] {
+  const out: Rect[] = [];
+  for (const el of document.querySelectorAll("input[type=password]")) {
     const r = el.getBoundingClientRect();
     if (r.width && r.height && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth) {
       out.push({ x: r.left - 2, y: r.top - 2, width: r.width + 4, height: r.height + 4 });
@@ -112,51 +105,82 @@ const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
 
 let hiding = 0;
 let shownVisibility = "";
+/** Overlay elements hidden for captures in progress, with how many captures hide each. */
+const hidden = new Map<HTMLElement | SVGElement, { count: number; prev: string }>();
+
+function overlaps(a: DOMRect, r: Rect): boolean {
+  return a.width > 0 && a.height > 0 && a.right > r.x && a.bottom > r.y && a.left < r.x + r.width && a.top < r.y + r.height;
+}
+
+/** Hide the overlay parts inside the crop, so the rest (toolbar, panel, other pins) doesn't blink. */
+function hideIn(root: ShadowRoot, rect: Rect, keep: HTMLElement | null | undefined): (HTMLElement | SVGElement)[] {
+  const out: (HTMLElement | SVGElement)[] = [];
+  for (const el of root.querySelectorAll<HTMLElement | SVGElement>("*")) {
+    if (keep && (el === keep || keep.contains(el))) continue;
+    const box = el.getBoundingClientRect();
+    if (el instanceof HTMLStyleElement || !overlaps(box, rect)) continue;
+    // Full-viewport layers (pins, drawings, the click catcher): hide what's in them, not the layer.
+    if (box.left <= 0 && box.top <= 0 && box.right >= innerWidth && box.bottom >= innerHeight && el !== keep) continue;
+    const h = hidden.get(el);
+    if (h) h.count++;
+    else hidden.set(el, { count: 1, prev: el.style.visibility });
+    el.style.visibility = "hidden";
+    out.push(el);
+  }
+  return out;
+}
+
+function unhide(els: (HTMLElement | SVGElement)[]): void {
+  for (const el of els) {
+    const h = hidden.get(el);
+    if (!h || --h.count > 0) continue;
+    el.style.visibility = h.prev;
+    hidden.delete(el);
+  }
+}
 
 /**
- * Capture the visible tab and crop. Glassmark UI is hidden during capture,
- * except an element passed in `keep` (draw strokes being captured).
+ * Capture the visible tab and crop. Fastmark UI is hidden during capture,
+ * except an element passed in `keep` (draw strokes being captured). With the
+ * overlay's `root`, only the parts that overlap the crop are hidden.
  */
-export async function screenshot(host: HTMLElement, rect: Rect, opts: { redact?: Rect[]; selectors?: string[]; keep?: HTMLElement | null } = {}): Promise<Omit<Shot, "role"> | null> {
+export async function screenshot(host: HTMLElement, rect: Rect, opts: { keep?: HTMLElement | null; mark?: { x: number; y: number }; root?: ShadowRoot | null } = {}): Promise<Omit<Shot, "role"> | null> {
   // Captures can overlap (a before-shot still running when another starts):
   // hide once, restore when the last one finishes.
-  if (hiding++ === 0) shownVisibility = host.style.visibility;
-  host.style.visibility = "hidden";
-  const prevKeep = opts.keep?.style.visibility;
-  if (opts.keep) {
-    opts.keep.style.visibility = "visible";
-    // Blur boxes are redacted in the image; their dashed outline must not show.
-    opts.keep.setAttribute("data-capturing", "");
+  const parts = opts.root ? hideIn(opts.root, rect, opts.keep) : null;
+  if (!parts) {
+    if (hiding++ === 0) shownVisibility = host.style.visibility;
+    host.style.visibility = "hidden";
   }
+  const prevKeep = opts.keep?.style.visibility;
+  if (opts.keep) opts.keep.style.visibility = "visible";
   try {
     await frame();
     await frame();
     const r = await rpc<{ dataUrl?: string; width?: number; height?: number; error?: string }>({
       t: "capture",
-      req: { rect, viewportWidth: innerWidth, redact: redactions(opts.selectors ?? [], opts.redact) },
+      req: { rect, viewportWidth: innerWidth, redact: redactions(), ...(opts.mark ? { mark: opts.mark } : {}) },
     });
     if (!r?.dataUrl) {
-      if (__DEV__) console.warn("glassmark: screenshot skipped:", r?.error);
+      if (__DEV__) console.warn("fastmark: screenshot skipped:", r?.error);
       return null;
     }
     return { dataUrl: r.dataUrl, width: r.width!, height: r.height! };
   } finally {
-    if (opts.keep) {
-      opts.keep.style.visibility = prevKeep ?? "";
-      opts.keep.removeAttribute("data-capturing");
-    }
-    if (--hiding === 0) host.style.visibility = shownVisibility;
+    if (opts.keep) opts.keep.style.visibility = prevKeep ?? "";
+    if (parts) unhide(parts);
+    else if (--hiding === 0) host.style.visibility = shownVisibility;
   }
 }
 
 export interface EvidenceOptions {
   host: HTMLElement;
   screenshots: boolean;
-  selectors: string[];
   point: { x: number; y: number } | null;
   target: Element | null;
-  redact?: Rect[];
   keep?: HTMLElement | null;
+  /** The overlay's shadow root: hide only what overlaps the crop. */
+  root?: ShadowRoot | null;
   createdAt?: number;
   /** Crop around this viewport rect (+24px) instead of the target's box. */
   rect?: Rect;
@@ -166,7 +190,9 @@ export async function collectEvidence(item: Item, o: EvidenceOptions): Promise<E
   const out: Evidence = { screenshots: [], errors: recentErrors(o.createdAt ?? Date.now()) };
   if (!o.screenshots) return out;
   const box = o.rect ?? (item.kind === "comment" ? null : o.target?.getBoundingClientRect() ?? null);
-  const shot = await screenshot(o.host, cropRect(box, o.point), { redact: o.redact, selectors: o.selectors, keep: o.keep });
+  // A comment's crop is centred on the click; ring that point so the agent sees exactly where it was.
+  const mark = item.kind === "comment" && !o.rect && o.point ? o.point : undefined;
+  const shot = await screenshot(o.host, cropRect(box, o.point), { keep: o.keep, mark, root: o.root });
   if (shot) out.screenshots.push({ role: "crop", ...shot });
   return out;
 }

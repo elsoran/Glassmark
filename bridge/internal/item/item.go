@@ -1,4 +1,4 @@
-// Package item defines the review item model shared with the extension (spec 6.4).
+// Package item defines the review item model shared with the extension (ARCHITECTURE.md: Captured data).
 package item
 
 import (
@@ -25,8 +25,9 @@ func (s Status) Open() bool {
 	return s == Sent || s == Claimed || s == NeedsInput || s == Reopened
 }
 
-// Visible reports whether agents may see the item at all.
-func (s Status) Visible() bool { return s != Draft && s != Accepted }
+// Visible reports whether agents may see the item at all. Resolved and
+// accepted items stay readable, so an agent can look back at its work.
+func (s Status) Visible() bool { return s != Draft }
 
 type Rect struct {
 	X      float64 `json:"x"`
@@ -50,7 +51,7 @@ type Viewport struct {
 	ColorScheme string  `json:"colorScheme"`
 }
 
-// ElementContext is spec 6.2. Fields after Frame are only shown with detail=full.
+// ElementContext is the element context in ARCHITECTURE.md (Captured data). Fields after Frame are only shown with detail=full.
 type ElementContext struct {
 	Selector    string            `json:"selector"`
 	Tag         string            `json:"tag"`
@@ -131,7 +132,6 @@ type Item struct {
 	Kind        string           `json:"kind"`
 	Status      Status           `json:"status"`
 	Comment     string           `json:"comment"`
-	Chip        string           `json:"chip,omitempty"`
 	Site        string           `json:"site"`
 	URL         string           `json:"url"`
 	Title       string           `json:"title"`
@@ -150,9 +150,8 @@ type Item struct {
 
 var (
 	kinds  = map[string]bool{"comment": true, "pick": true, "draw": true, "text": true}
-	chips  = map[string]bool{"": true, "bug": true, "copy": true, "layout": true, "style": true, "question": true}
 	roles  = map[string]bool{"crop": true, "before": true, "after": true}
-	tools  = map[string]bool{"pen": true, "rect": true, "arrow": true, "blur": true}
+	tools  = map[string]bool{"pen": true, "rect": true, "arrow": true}
 	errTyp = map[string]bool{"console": true, "exception": true, "rejection": true, "request": true}
 )
 
@@ -163,9 +162,6 @@ func (it *Item) Validate() error {
 	}
 	if !kinds[it.Kind] {
 		return fmt.Errorf("item: bad kind %q", it.Kind)
-	}
-	if !chips[it.Chip] {
-		return fmt.Errorf("item: bad chip %q", it.Chip)
 	}
 	for _, s := range it.Screenshots {
 		if !roles[s.Role] || !ValidBlob(s.Blob) {

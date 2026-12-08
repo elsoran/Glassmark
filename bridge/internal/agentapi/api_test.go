@@ -3,6 +3,7 @@ package agentapi
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/elsoran/glassmark/bridge/internal/item"
-	"github.com/elsoran/glassmark/bridge/internal/session"
-	"github.com/elsoran/glassmark/bridge/internal/store"
+	"github.com/elsoran/fastmark/bridge/internal/item"
+	"github.com/elsoran/fastmark/bridge/internal/session"
+	"github.com/elsoran/fastmark/bridge/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -74,7 +75,7 @@ func do(t *testing.T, method, url, body string, hdr map[string]string) (int, str
 	return resp.StatusCode, string(b), resp.Header
 }
 
-// --- rejection paths (spec 9) ---
+// --- rejection paths (ARCHITECTURE.md: Security) ---
 
 func TestRejectsWrongSecret(t *testing.T) {
 	e := setup(t)
@@ -200,7 +201,7 @@ func TestIndexAndDetails(t *testing.T) {
 		t.Fatal("agent connected not reported")
 	}
 	for _, want := range []string{
-		"# Glassmark review · staging.example.dev · 1 open item\n",
+		"# Fastmark review · staging.example.dev · 1 open item\n",
 		instructionsLine1, instructionsLine2,
 		"POST items/<id>/ask",
 		"1. " + id1 + " · pick · /tickets/42 · Card padding is cramped on mobile.",
@@ -259,8 +260,17 @@ func TestAgentFlowHTTP(t *testing.T) {
 	code, body, _ = do(t, "GET", e.base+"wait?timeout=5", "", nil)
 	var w WaitResult
 	json.Unmarshal([]byte(body), &w)
-	if code != 200 || len(w.Replies) != 1 || w.Replies[0].Body != "yes" {
+	if code != 200 || len(w.Replies) != 1 || w.Replies[0].Reply != "yes" || w.Replies[0].Question != "Match 16px?" || w.Cursor == 0 {
 		t.Fatalf("wait %d %s", code, body)
+	}
+	// A cursor from before the reply gets it again; the latest cursor gets nothing new.
+	_, again, _ := do(t, "GET", e.base+"wait?timeout=0&since=0", "", nil)
+	if !strings.Contains(again, `"reply":"yes"`) {
+		t.Fatalf("since=0: %s", again)
+	}
+	_, none, _ := do(t, "GET", e.base+fmt.Sprintf("wait?timeout=0&since=%d", w.Cursor), "", nil)
+	if strings.Contains(none, `"reply"`) {
+		t.Fatalf("since=cursor: %s", none)
 	}
 	code, body, _ = do(t, "POST", e.base+"items/"+id1+"/resolve", `{"summary":"Padding now 16px.","files":["Card.tsx"]}`, nil)
 	if code != 200 || !strings.Contains(body, `"resolved"`) {
@@ -271,6 +281,16 @@ func TestAgentFlowHTTP(t *testing.T) {
 	}
 	if len(notified) != 3 {
 		t.Fatalf("notified %v", notified)
+	}
+	// Resolved, and later accepted, items stay readable.
+	if code, body, _ := do(t, "GET", e.base+"items/"+id1, "", nil); code != 200 || !strings.Contains(body, "· resolved") {
+		t.Fatalf("resolved item: %d %s", code, body)
+	}
+	if _, err := e.sess.Store.Update(id1, func(it *item.Item) error { it.Status = item.Accepted; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if code, body, _ := do(t, "GET", e.base+"items/"+id1, "", nil); code != 200 || !strings.Contains(body, "· accepted") {
+		t.Fatalf("accepted item: %d %s", code, body)
 	}
 	_, idx, _ := do(t, "GET", e.base, "", nil)
 	if !strings.Contains(idx, "0 open items") {
@@ -286,11 +306,29 @@ func TestWaitTimesOutEmpty(t *testing.T) {
 	e := setup(t)
 	start := time.Now()
 	code, body, _ := do(t, "GET", e.base+"wait?timeout=1", "", nil)
-	if code != 200 || body != "{\"items\":[],\"replies\":[]}\n" || time.Since(start) < time.Second {
+	if code != 200 || body != "{\"items\":[],\"replies\":[],\"cursor\":0}\n" || time.Since(start) < time.Second {
 		t.Fatalf("%d %q", code, body)
 	}
 	if code, _, _ := do(t, "GET", e.base+"wait?timeout=abc", "", nil); code != 400 {
 		t.Fatalf("bad timeout: %d", code)
+	}
+}
+
+func TestBadQueryParameters(t *testing.T) {
+	e := setup(t)
+	e.seed(t)
+	for path, want := range map[string]string{
+		"wait?timout=5":                `unknown query parameter \"timout\"; this endpoint takes timeout, since`,
+		"items/" + id1 + "?full=1":     `this endpoint takes detail`,
+		"items/" + id1 + "?detail=all": `detail takes only \"full\"`,
+		"?x=1":                         "this endpoint takes none",
+		"errors?page=x":                "this endpoint takes url",
+		"nothing":                      "no such endpoint",
+	} {
+		code, body, _ := do(t, "GET", e.base+path, "", nil)
+		if (code != 400 && code != 404) || !strings.Contains(body, want) {
+			t.Errorf("%s: %d %s", path, code, body)
+		}
 	}
 }
 
@@ -379,5 +417,28 @@ func TestMCP(t *testing.T) {
 		if tl.Name == "ask" {
 			t.Fatal("ask listed with questions off")
 		}
+	}
+}
+
+func TestSessionEndAnswers410(t *testing.T) {
+	e := setup(t)
+	got := make(chan int, 1)
+	go func() {
+		code, _, _ := do(t, "GET", e.base+"wait?timeout=10", "", nil)
+		got <- code
+	}()
+	time.Sleep(100 * time.Millisecond)
+	e.api.Close()
+	select {
+	case code := <-got:
+		if code != http.StatusGone {
+			t.Fatalf("waiting long-poll got %d", code)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("long-poll not released")
+	}
+	code, body, _ := do(t, "GET", e.base, "", nil)
+	if code != http.StatusGone || !strings.Contains(body, "session ended") {
+		t.Fatalf("after end: %d %s", code, body)
 	}
 }

@@ -1,4 +1,4 @@
-// Element context and selectors (spec 6.2).
+// Element context and selectors (ARCHITECTURE.md: Captured data).
 import type { ElementContext, Rect } from "../shared/item";
 
 const TEST_ATTRS = ["data-testid", "data-test", "data-cy"];
@@ -73,7 +73,7 @@ function nthPath(el: Element, root: ParentNode): string {
   return parts.join(" > ");
 }
 
-/** Best unique selector, following the spec's priority. */
+/** Best unique selector, following the priority in ARCHITECTURE.md. */
 export function selectorFor(el: Element): string {
   const root = rootOf(el);
   const tag = el.tagName.toLowerCase();
@@ -220,10 +220,67 @@ export function elementContext(el: Element): ElementContext {
   return ctx;
 }
 
-/** Topmost page element at a viewport point, skipping Glassmark's own UI. */
+/** Whether an element spans (nearly) the whole viewport, so naming it says little. */
+export function pageSized(el: Element, vw = innerWidth, vh = innerHeight): boolean {
+  if (el === document.body || el === document.documentElement) return true;
+  const r = el.getBoundingClientRect();
+  return r.width >= vw * 0.9 && r.height >= vh * 0.9;
+}
+
+const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "LINK", "META", "TEMPLATE", "NOSCRIPT", "BR"]);
+
+/**
+ * A comment that lands on a page-sized container (empty space in a layout wrapper)
+ * is better attached to the nearest visible element inside it, within `reach` px.
+ * Returns the container itself when nothing is close.
+ */
+export function usefulTarget(el: Element, x: number, y: number, host: Element, reach = 150, vw = innerWidth, vh = innerHeight): Element {
+  if (!pageSized(el, vw, vh)) return el;
+  let best: Element | null = null;
+  let bestDist = reach;
+  let bestArea = Infinity;
+  const all = el.querySelectorAll("*");
+  for (let i = 0; i < all.length && i < 4000; i++) {
+    const c = all[i];
+    if (c === host || host.contains(c) || SKIP_TAGS.has(c.tagName)) continue;
+    const r = c.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2 || r.right < 0 || r.bottom < 0 || r.left > vw || r.top > vh) continue;
+    // Big wrappers are no better than the container we started from.
+    if (r.width * r.height > vw * vh * 0.5) continue;
+    const dx = Math.max(r.left - x, 0, x - r.right);
+    const dy = Math.max(r.top - y, 0, y - r.bottom);
+    const dist = Math.hypot(dx, dy);
+    const area = r.width * r.height;
+    if (dist < bestDist || (dist === bestDist && area < bestArea)) {
+      best = c;
+      bestDist = dist;
+      bestArea = area;
+    }
+  }
+  return best ?? el;
+}
+
+const MEDIA = new Set(["IFRAME", "CANVAS", "VIDEO", "IMG", "svg", "EMBED", "OBJECT"]);
+
+/**
+ * A full-viewport overlay layer (a modal mask or backdrop) hit on its own empty
+ * area: fixed or absolute, covering the viewport, with no text of its own.
+ */
+export function isBackdrop(el: Element, vw = innerWidth, vh = innerHeight): boolean {
+  if (el === document.body || el === document.documentElement || MEDIA.has(el.tagName)) return false;
+  const r = el.getBoundingClientRect();
+  if (r.left > 1 || r.top > 1 || r.right < vw - 1 || r.bottom < vh - 1) return false;
+  const pos = getComputedStyle(el).position;
+  if (pos !== "fixed" && pos !== "absolute") return false;
+  for (const n of el.childNodes) if (n.nodeType === Node.TEXT_NODE && n.textContent?.trim()) return false;
+  return true;
+}
+
+/** Topmost page element at a viewport point, skipping Fastmark's own UI and empty backdrop layers. */
 export function elementAt(x: number, y: number, host: Element): Element | null {
-  for (const el of document.elementsFromPoint(x, y)) {
-    if (el === host || host.contains(el)) continue;
+  const all = document.elementsFromPoint(x, y).filter((el) => el !== host && !host.contains(el));
+  for (const [i, el] of all.entries()) {
+    if (i < all.length - 1 && isBackdrop(el)) continue;
     if (el === document.documentElement && document.body) return document.body;
     // Descend into open shadow roots.
     let cur: Element = el;

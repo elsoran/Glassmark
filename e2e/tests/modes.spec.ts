@@ -54,7 +54,7 @@ test("pick: hover, arrow keys to the parent, Shift+click to add, click to lock",
   expect(details).toContain("/crop.png");
 });
 
-test("draw: strokes, undo, blur box, then a comment on the drawing", async () => {
+test("draw: strokes, undo, a comment on the drawing, hidden once resolved", async () => {
   const page = await openSite(env);
   await arm(env, page);
   const link = await waitForLink(env);
@@ -73,10 +73,7 @@ test("draw: strokes, undo, blur box, then a comment on the drawing", async () =>
   await page.keyboard.press("a");
   await drag(400, 300, 320, 180);
   await page.keyboard.press("z"); // undo the arrow
-  await page.keyboard.press("b");
-  await drag(90, 300, 300, 340);
   await expect(root.locator(".draw-live .ink")).toHaveCount(2);
-  await expect(root.locator(".draw-live .blur")).toHaveCount(1);
   await page.keyboard.press("Enter");
   const composer = root.getByRole("dialog", { name: "New comment" });
   await composer.locator("textarea").fill("Too much space here");
@@ -87,7 +84,14 @@ test("draw: strokes, undo, blur box, then a comment on the drawing", async () =>
 
   const { id, details } = await sendAndRead(page, link);
   expect(details).toMatch(/· draw · sent/);
+  expect(details).toMatch(/Drawing: 2 strokes over the Target/);
   expect(details).toContain(`Images: items/${id}/crop.png`);
+  // Resolved items no longer show their drawing (the pin stays).
+  const agent = new Agent(link);
+  await agent.post(`items/${id}/claim`);
+  await agent.post(`items/${id}/resolve`, { summary: "Tightened the spacing." });
+  await expect(root.locator(".drawing .ink")).toHaveCount(0);
+  await expect(root.locator(".pin")).toHaveCount(1);
   // Esc in stage 1 discards.
   await page.keyboard.press("d");
   await drag(500, 400, 600, 450);
@@ -96,20 +100,24 @@ test("draw: strokes, undo, blur box, then a comment on the drawing", async () =>
   await expect(root.locator(".draw-live .ink")).toHaveCount(0);
 });
 
-test("text: live edit with before/after images, re-applied after a re-render, toggled with backslash", async () => {
+test("text: pick any text, live edit with before/after images, re-applied after a re-render, toggled with backslash", async () => {
   const page = await openSite(env);
   await arm(env, page);
   const link = await waitForLink(env);
   const root = overlay(page);
   await page.keyboard.press("t");
-  await page.locator("#title").dblclick({ position: { x: 20, y: 12 } });
+  // Hover shows what would be edited; a click opens the whole text.
+  await page.locator("#title").hover({ position: { x: 20, y: 12 }, force: true });
+  await expect(root.locator(".hover-label")).toContainText("click to edit");
+  await page.locator("#title").click({ position: { x: 20, y: 12 }, force: true });
   const editor = root.getByRole("dialog", { name: "Edit text" });
-  const field = editor.locator("input");
+  const field = editor.getByRole("textbox", { name: "Edit text" });
   await expect(field).toHaveValue("Tickets");
   await field.fill("Support tickets");
   await expect(page.locator("#title")).toHaveText("Support tickets");
-  await field.press("Tab");
-  await editor.locator("textarea").fill("Say what kind of tickets these are");
+  // Same box as every mark: the field, an optional note, Cancel and Save.
+  await expect(editor.getByRole("button", { name: "Cancel" })).toBeVisible();
+  await editor.getByRole("textbox", { name: "Note" }).fill("Say what kind of tickets these are");
   await field.press("Enter");
   await expect(editor).toBeHidden();
   await expect(root.locator(".pin")).toHaveCount(1);
@@ -135,9 +143,25 @@ test("text: live edit with before/after images, re-applied after a re-render, to
 
   // Esc reverts an edit in progress.
   await page.keyboard.press("t");
-  await page.locator("#dark-text").dblclick({ position: { x: 10, y: 8 } });
-  await root.getByRole("dialog", { name: "Edit text" }).locator("input").fill("Light");
-  await expect(page.locator("#dark-text")).toHaveText(/^Light/);
+  await page.locator("#dark-text").click({ position: { x: 10, y: 8 }, force: true });
+  await root.getByRole("dialog", { name: "Edit text" }).getByRole("textbox", { name: "Edit text" }).fill("Light");
+  await expect(page.locator("#dark-text")).toHaveText("Light");
   await page.keyboard.press("Escape");
   await expect(page.locator("#dark-text")).toHaveText("Dark section");
+
+  // Button labels are text too, and clicking one to edit it doesn't press it.
+  const pressed = await page.evaluate(() => {
+    const b = document.querySelector<HTMLButtonElement>('[data-testid="ticket-save"]')!;
+    (window as unknown as { pressed: number }).pressed = 0;
+    b.addEventListener("click", () => (window as unknown as { pressed: number }).pressed++);
+    return 0;
+  });
+  await page.getByTestId("ticket-save").click({ force: true });
+  const label = root.getByRole("dialog", { name: "Edit text" }).getByRole("textbox", { name: "Edit text" });
+  await expect(label).toHaveValue("Save changes");
+  await label.fill("Save ticket");
+  await expect(page.getByTestId("ticket-save")).toHaveText("Save ticket");
+  expect(await page.evaluate(() => (window as unknown as { pressed: number }).pressed)).toBe(pressed);
+  await label.press("Escape");
+  await expect(page.getByTestId("ticket-save")).toHaveText("Save changes");
 });

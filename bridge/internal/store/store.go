@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/elsoran/glassmark/bridge/internal/item"
+	"github.com/elsoran/fastmark/bridge/internal/item"
 	_ "modernc.org/sqlite"
 )
 
@@ -22,7 +22,7 @@ var (
 	ErrBadBlob    = errors.New("store: bad blob")
 )
 
-// MaxBlob caps one screenshot. Spec: PNG, long edge ≤ 1600px.
+// MaxBlob caps one screenshot. Screenshots are PNG, long edge ≤ 1600px.
 const MaxBlob = 16 << 20
 
 var pngMagic = []byte("\x89PNG\r\n\x1a\n")
@@ -40,7 +40,7 @@ func Open(dir string) (*Store, error) {
 	if err := os.MkdirAll(blobs, 0o700); err != nil {
 		return nil, err
 	}
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(dir, "glassmark.db")+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)")
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(dir, "fastmark.db")+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)")
 	if err != nil {
 		return nil, err
 	}

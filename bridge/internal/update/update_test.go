@@ -29,6 +29,15 @@ func TestNewer(t *testing.T) {
 		{"dev", "9.9.9", false},
 		{"0.1.0", "nightly", false},
 		{"0.1.0", "0.2", false},
+		{"0.1.1", "0.1.2-rc.1", true},
+		{"0.1.2-rc.1", "0.1.2-rc.2", true},
+		{"0.1.2-rc.2", "0.1.2-rc.10", true},
+		{"0.1.2-rc.2", "0.1.2", true},
+		{"0.1.2", "0.1.2-rc.3", false},
+		{"0.1.2-rc.1", "0.1.2-rc.1", false},
+		{"0.1.2-beta", "0.1.2-rc", true},
+		{"0.1.2-1", "0.1.2-rc", true},
+		{"0.1.0", "0.1.2-", false},
 	} {
 		if got := Newer(c.cur, c.cand); got != c.want {
 			t.Errorf("Newer(%q, %q) = %v", c.cur, c.cand, got)
@@ -42,8 +51,8 @@ func releaseServer(t *testing.T, tag string, hits *int32) *httptest.Server {
 		fmt.Fprintf(w, `{"tag_name":%q,"html_url":"https://example.com/releases/%s"}`, tag, tag)
 	}))
 	t.Cleanup(srv.Close)
-	t.Setenv("GLASSMARK_UPDATE_URL", srv.URL)
-	t.Setenv("GLASSMARK_NO_UPDATE_CHECK", "")
+	t.Setenv("FASTMARK_UPDATE_URL", srv.URL)
+	t.Setenv("FASTMARK_NO_UPDATE_CHECK", "")
 	return srv
 }
 
@@ -74,7 +83,7 @@ func TestCheckDisabled(t *testing.T) {
 	if Check(context.Background(), http.DefaultClient, t.TempDir(), "dev", time.Now()) != nil {
 		t.Fatal("dev build checked")
 	}
-	t.Setenv("GLASSMARK_NO_UPDATE_CHECK", "1")
+	t.Setenv("FASTMARK_NO_UPDATE_CHECK", "1")
 	if Check(context.Background(), http.DefaultClient, t.TempDir(), "0.1.0", time.Now()) != nil || hits != 0 {
 		t.Fatal("check ran while disabled")
 	}
@@ -83,7 +92,7 @@ func TestCheckDisabled(t *testing.T) {
 func TestCheckFailureIsQuiet(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	defer srv.Close()
-	t.Setenv("GLASSMARK_UPDATE_URL", srv.URL)
+	t.Setenv("FASTMARK_UPDATE_URL", srv.URL)
 	if Check(context.Background(), http.DefaultClient, t.TempDir(), "0.1.0", time.Now()) != nil {
 		t.Fatal("expected nil")
 	}
@@ -150,5 +159,38 @@ func TestPrepareVerifiesTheScript(t *testing.T) {
 	// Without a recorded release key nothing runs.
 	if _, err := Prepare(ctx, http.DefaultClient, srv.URL, filepath.Join(t.TempDir(), AllowedSigners), t.TempDir()); err == nil || !strings.Contains(err.Error(), "no release key") {
 		t.Fatalf("missing key: %v", err)
+	}
+}
+
+func TestLatestPrerelease(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`[{"tag_name":"v0.1.2-rc.2","html_url":"https://example.com/rc2"},
+			{"tag_name":"v0.1.3-rc.1","html_url":"https://example.com/draft","draft":true},
+			{"tag_name":"v0.1.1","html_url":"https://example.com/011"},
+			{"tag_name":"v0.1.2-rc.10","html_url":"https://example.com/rc10"},
+			{"tag_name":"nightly","html_url":"https://example.com/n"}]`))
+	}))
+	defer srv.Close()
+	t.Setenv("FASTMARK_RELEASES_URL", srv.URL)
+	rel, err := Latest(context.Background(), srv.Client(), true)
+	if err != nil || rel.Version != "0.1.2-rc.10" {
+		t.Fatalf("%+v %v", rel, err)
+	}
+}
+
+func TestPrereleaseChannel(t *testing.T) {
+	home := t.TempDir()
+	if Prerelease(home, "0.1.1") || !Prerelease(home, "0.1.2-rc.1") {
+		t.Fatal("default should follow the running version")
+	}
+	if err := SetPrerelease(home, true); err != nil {
+		t.Fatal(err)
+	}
+	if !Prerelease(home, "0.1.1") {
+		t.Fatal("--prerelease not remembered")
+	}
+	SetPrerelease(home, false)
+	if Prerelease(home, "0.1.2-rc.1") {
+		t.Fatal("--stable not remembered")
 	}
 }

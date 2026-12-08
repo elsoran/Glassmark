@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -30,7 +31,8 @@ type askArgs struct {
 }
 
 type waitArgs struct {
-	Timeout int `json:"timeout,omitempty" jsonschema:"seconds, max 45"`
+	Timeout int    `json:"timeout,omitempty" jsonschema:"seconds, max 45"`
+	Since   *int64 `json:"since,omitempty" jsonschema:"cursor from a previous wait, to get its updates again"`
 }
 
 type resolveArgs struct {
@@ -54,7 +56,7 @@ func toolErr(err error) (*mcp.CallToolResult, any, error) {
 
 func (s *Server) newMCPServer() *mcp.Server {
 	allowAsk := s.Sess.Settings().AllowQuestions
-	srv := mcp.NewServer(&mcp.Implementation{Name: "glassmark", Version: Version}, &mcp.ServerOptions{Instructions: Instructions(allowAsk)})
+	srv := mcp.NewServer(&mcp.Implementation{Name: "fastmark", Version: Version}, &mcp.ServerOptions{Instructions: Instructions(allowAsk)})
 
 	mcp.AddTool(srv, &mcp.Tool{Name: "list_feedback", Description: "The session's index: open items and how to work on them."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
@@ -109,17 +111,34 @@ func (s *Server) newMCPServer() *mcp.Server {
 
 	mcp.AddTool(srv, &mcp.Tool{Name: "wait", Description: "Wait up to 45 s for new items and reviewer replies."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, a waitArgs) (*mcp.CallToolResult, any, error) {
-			res := s.Wait(time.Duration(a.Timeout)*time.Second, ctx.Done())
+			since := int64(-1)
+			if a.Since != nil && *a.Since >= 0 {
+				since = *a.Since
+			}
+			timeout := time.Duration(a.Timeout) * time.Second
+			if a.Timeout <= 0 {
+				timeout = MaxWait
+			}
+			res := s.Wait(timeout, ctx.Done(), since)
+			if s.Ended() {
+				return text("The review session ended; this link no longer works."), nil, nil
+			}
+			cursor := "cursor: " + strconv.FormatInt(res.Cursor, 10) + "\n"
 			if len(res.Items) == 0 && len(res.Replies) == 0 {
-				return text("Nothing new."), nil, nil
+				return text("Nothing new.\n" + cursor), nil, nil
 			}
 			var b strings.Builder
 			for _, it := range res.Items {
 				b.WriteString("item " + it.ID + " · " + it.Kind + " · " + it.Path + " · " + it.Comment + " (" + it.Status + ")\n")
 			}
 			for _, r := range res.Replies {
-				b.WriteString("reply on " + r.ID + ": " + r.Body + "\n")
+				if r.Question != "" {
+					b.WriteString("answer on " + r.ID + " to \"" + r.Question + "\": " + r.Reply + "\n")
+				} else {
+					b.WriteString("note on " + r.ID + ": " + r.Reply + "\n")
+				}
 			}
+			b.WriteString(cursor)
 			return text(b.String()), nil, nil
 		})
 

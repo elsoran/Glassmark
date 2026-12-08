@@ -1,4 +1,4 @@
-// Package update finds newer Glassmark releases on GitHub and installs them
+// Package update finds newer Fastmark releases on GitHub and installs them
 // by running the release's own signed install script.
 package update
 
@@ -23,7 +23,7 @@ import (
 )
 
 // Signer is the principal the release workflow signs SHA256SUMS as.
-const Signer = "glassmark-release"
+const Signer = "fastmark-release"
 
 // AllowedSigners is the file, next to the binary, where the install script
 // records the release public key. Updates are only run when it verifies.
@@ -39,49 +39,102 @@ type Release struct {
 }
 
 func repo() string {
-	if r := os.Getenv("GLASSMARK_REPO"); r != "" {
+	if r := os.Getenv("FASTMARK_REPO"); r != "" {
 		return r
 	}
-	return "elsoran/glassmark"
+	return "elsoran/fastmark"
 }
 
-// APIURL is GitHub's latest-release endpoint (GLASSMARK_UPDATE_URL overrides it).
+// APIURL is GitHub's latest-release endpoint (FASTMARK_UPDATE_URL overrides it).
 func APIURL() string {
-	if u := os.Getenv("GLASSMARK_UPDATE_URL"); u != "" {
+	if u := os.Getenv("FASTMARK_UPDATE_URL"); u != "" {
 		return u
 	}
 	return "https://api.github.com/repos/" + repo() + "/releases/latest"
 }
 
-// DownloadBase is where a release's assets live (GLASSMARK_RELEASE_BASE overrides it).
+// DownloadBase is where a release's assets live (FASTMARK_RELEASE_BASE overrides it).
 func DownloadBase(version string) string {
-	if b := os.Getenv("GLASSMARK_RELEASE_BASE"); b != "" {
+	if b := os.Getenv("FASTMARK_RELEASE_BASE"); b != "" {
 		return strings.TrimRight(b, "/")
 	}
 	return "https://github.com/" + repo() + "/releases/download/v" + version
 }
 
 // Disabled reports whether update checks are off: development builds, or
-// GLASSMARK_NO_UPDATE_CHECK=1.
+// FASTMARK_NO_UPDATE_CHECK=1.
 func Disabled(current string) bool {
-	return os.Getenv("GLASSMARK_NO_UPDATE_CHECK") == "1" || parse(current) == nil
+	return os.Getenv("FASTMARK_NO_UPDATE_CHECK") == "1" || parse(current) == nil
 }
 
-// parse reads "1.2.3" or "v1.2.3"; anything else (like "dev") is nil.
-func parse(v string) []int {
-	parts := strings.Split(strings.TrimPrefix(strings.TrimSpace(v), "v"), ".")
+// version is a parsed release version: 1.2.3, or 1.2.3-rc.1 for a prerelease.
+type version struct {
+	nums [3]int
+	pre  []string
+}
+
+// parse reads "1.2.3", "v1.2.3" or "1.2.3-rc.1"; anything else (like "dev") is nil.
+func parse(v string) *version {
+	v = strings.TrimPrefix(strings.TrimSpace(v), "v")
+	core, pre, hasPre := strings.Cut(v, "-")
+	parts := strings.Split(core, ".")
 	if len(parts) != 3 {
 		return nil
 	}
-	out := make([]int, 3)
+	out := &version{}
 	for i, p := range parts {
 		n, err := strconv.Atoi(p)
 		if err != nil || n < 0 {
 			return nil
 		}
-		out[i] = n
+		out.nums[i] = n
+	}
+	if hasPre {
+		out.pre = strings.Split(pre, ".")
+		for _, id := range out.pre {
+			if id == "" {
+				return nil
+			}
+		}
 	}
 	return out
+}
+
+// IsPrerelease reports whether v names a prerelease, like 0.1.2-rc.1.
+func IsPrerelease(v string) bool {
+	p := parse(v)
+	return p != nil && len(p.pre) > 0
+}
+
+// less orders versions the semver way: 1.2.3-rc.1 < 1.2.3-rc.2 < 1.2.3.
+func (a *version) less(b *version) bool {
+	for i := range a.nums {
+		if a.nums[i] != b.nums[i] {
+			return a.nums[i] < b.nums[i]
+		}
+	}
+	if len(a.pre) == 0 || len(b.pre) == 0 {
+		return len(a.pre) > 0 && len(b.pre) == 0
+	}
+	for i := 0; i < len(a.pre) && i < len(b.pre); i++ {
+		x, y := a.pre[i], b.pre[i]
+		if x == y {
+			continue
+		}
+		xn, xerr := strconv.Atoi(x)
+		yn, yerr := strconv.Atoi(y)
+		switch {
+		case xerr == nil && yerr == nil:
+			return xn < yn
+		case xerr == nil:
+			return true // numeric identifiers sort before text
+		case yerr == nil:
+			return false
+		default:
+			return x < y
+		}
+	}
+	return len(a.pre) < len(b.pre)
 }
 
 // Newer reports whether candidate is a later version than current.
@@ -90,47 +143,105 @@ func Newer(current, candidate string) bool {
 	if a == nil || b == nil {
 		return false
 	}
-	for i := range a {
-		if a[i] != b[i] {
-			return b[i] > a[i]
-		}
-	}
-	return false
+	return a.less(b)
 }
 
-// Latest asks GitHub for the latest release.
-func Latest(ctx context.Context, c *http.Client) (*Release, error) {
-	req, err := http.NewRequestWithContext(ctx, "GET", APIURL(), nil)
+// ReleasesURL lists recent releases, prereleases included (FASTMARK_RELEASES_URL overrides it).
+func ReleasesURL() string {
+	if u := os.Getenv("FASTMARK_RELEASES_URL"); u != "" {
+		return u
+	}
+	return "https://api.github.com/repos/" + repo() + "/releases?per_page=30"
+}
+
+type ghRelease struct {
+	TagName string `json:"tag_name"`
+	HTMLURL string `json:"html_url"`
+	Draft   bool   `json:"draft"`
+}
+
+func getJSON(ctx context.Context, c *http.Client, url string, v any) error {
+	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("User-Agent", "glassmark")
+	req.Header.Set("User-Agent", "fastmark")
 	resp, err := c.Do(req)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("release check: %s", resp.Status)
+		return fmt.Errorf("release check: %s", resp.Status)
 	}
-	var body struct {
-		TagName string `json:"tag_name"`
-		HTMLURL string `json:"html_url"`
+	return json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(v)
+}
+
+// Latest asks GitHub for the latest release; with prerelease, the newest
+// release or prerelease.
+func Latest(ctx context.Context, c *http.Client, prerelease bool) (*Release, error) {
+	if !prerelease {
+		var body ghRelease
+		if err := getJSON(ctx, c, APIURL(), &body); err != nil {
+			return nil, err
+		}
+		v := strings.TrimPrefix(body.TagName, "v")
+		if parse(v) == nil {
+			return nil, fmt.Errorf("release check: unexpected tag %q", body.TagName)
+		}
+		return &Release{Version: v, URL: body.HTMLURL}, nil
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&body); err != nil {
+	var list []ghRelease
+	if err := getJSON(ctx, c, ReleasesURL(), &list); err != nil {
 		return nil, err
 	}
-	v := strings.TrimPrefix(body.TagName, "v")
-	if parse(v) == nil {
-		return nil, fmt.Errorf("release check: unexpected tag %q", body.TagName)
+	var best *Release
+	for _, r := range list {
+		v := strings.TrimPrefix(r.TagName, "v")
+		if r.Draft || parse(v) == nil {
+			continue
+		}
+		if best == nil || Newer(best.Version, v) {
+			best = &Release{Version: v, URL: r.HTMLURL}
+		}
 	}
-	return &Release{Version: v, URL: body.HTMLURL}, nil
+	if best == nil {
+		return nil, errors.New("release check: no releases found")
+	}
+	return best, nil
+}
+
+// ChannelFile, in the data directory, holds "prerelease" when updates should
+// include prereleases (fastmark update --prerelease) or "stable".
+const ChannelFile = "update-channel"
+
+// Prerelease reports whether updates follow prereleases: as set with
+// SetPrerelease, else when the running version is itself a prerelease.
+func Prerelease(home, current string) bool {
+	raw, err := os.ReadFile(filepath.Join(home, ChannelFile))
+	if err == nil {
+		return strings.TrimSpace(string(raw)) == "prerelease"
+	}
+	return IsPrerelease(current)
+}
+
+// SetPrerelease records the update channel.
+func SetPrerelease(home string, on bool) error {
+	ch := "stable"
+	if on {
+		ch = "prerelease"
+	}
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(home, ChannelFile), []byte(ch+"\n"), 0o600)
 }
 
 type cache struct {
-	CheckedAt time.Time `json:"checkedAt"`
-	Latest    *Release  `json:"latest,omitempty"`
+	CheckedAt  time.Time `json:"checkedAt"`
+	Prerelease bool      `json:"prerelease,omitempty"`
+	Latest     *Release  `json:"latest,omitempty"`
 }
 
 // Check returns the newest release if it is newer than current, asking
@@ -141,14 +252,15 @@ func Check(ctx context.Context, c *http.Client, home, current string, now time.T
 	}
 	path := filepath.Join(home, "update.json")
 	var cc cache
-	if raw, err := os.ReadFile(path); err == nil && json.Unmarshal(raw, &cc) == nil && now.Sub(cc.CheckedAt) < CheckEvery && now.After(cc.CheckedAt) {
+	pre := Prerelease(home, current)
+	if raw, err := os.ReadFile(path); err == nil && json.Unmarshal(raw, &cc) == nil && cc.Prerelease == pre && now.Sub(cc.CheckedAt) < CheckEvery && now.After(cc.CheckedAt) {
 		// fresh enough
 	} else {
-		rel, err := Latest(ctx, c)
+		rel, err := Latest(ctx, c, pre)
 		if err != nil {
 			return nil
 		}
-		cc = cache{CheckedAt: now, Latest: rel}
+		cc = cache{CheckedAt: now, Prerelease: pre, Latest: rel}
 		if raw, err := json.Marshal(cc); err == nil {
 			os.MkdirAll(home, 0o700)
 			os.WriteFile(path, raw, 0o600)
@@ -177,7 +289,7 @@ func fetch(ctx context.Context, c *http.Client, base, name, dir string) (string,
 		if err != nil {
 			return "", err
 		}
-		req.Header.Set("User-Agent", "glassmark")
+		req.Header.Set("User-Agent", "fastmark")
 		resp, err := c.Do(req)
 		if err != nil {
 			return "", fmt.Errorf("download %s: %w", name, err)
@@ -289,6 +401,6 @@ func Command(ctx context.Context, script, base string) *exec.Cmd {
 	} else {
 		cmd = exec.CommandContext(ctx, "sh", script)
 	}
-	cmd.Env = append(os.Environ(), "GLASSMARK_RELEASE_BASE="+base, "GLASSMARK_NO_OPEN=1")
+	cmd.Env = append(os.Environ(), "FASTMARK_RELEASE_BASE="+base, "FASTMARK_NO_OPEN=1")
 	return cmd
 }

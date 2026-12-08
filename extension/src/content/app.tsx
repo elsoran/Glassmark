@@ -1,9 +1,9 @@
 // The overlay UI: toolbar, pins, composer and item cards, inside the shadow root.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { TargetedKeyboardEvent } from "preact";
-import { CHIPS, STATUS_LABEL, tone, now, type Chip, type Item } from "../shared/item";
+import { STATUS_LABEL, tone, now, type Item } from "../shared/item";
 import { ulid } from "../shared/ulid";
-import { elementAt, elementContext, resolveSelector, selectorFor } from "./context";
+import { elementAt, elementContext, resolveSelector, selectorFor, shortLabel, usefulTarget } from "./context";
+import { EditorBox } from "./editor";
 import { collectEvidence, currentViewport, type Shot } from "./evidence";
 import { rpc } from "./rpc";
 import { SlideOver } from "./panel";
@@ -113,7 +113,7 @@ export function App({ store }: { store: Store }) {
       {s.mode === "draw" && <DrawLayer store={store} />}
       <TextLayer store={store} />
       <ResizeHandle store={store} />
-      {s.widthInput && <WidthInput store={store} />}
+      {s.deviceBar && <DeviceBar store={store} />}
       {s.draft && <Composer store={store} />}
       {s.openItem && <ItemCard store={store} id={s.openItem} />}
       <Toolbar store={store} />
@@ -151,8 +151,9 @@ function CaptureLayer({ store }: { store: Store }) {
       onPointerDown={(e) => e.preventDefault()}
       onClick={(e) => {
         e.preventDefault();
-        const el = elementAt(e.clientX, e.clientY, store.host);
-        if (!el) return;
+        const hit = elementAt(e.clientX, e.clientY, store.host);
+        if (!hit) return;
+        const el = usefulTarget(hit, e.clientX, e.clientY, store.host);
         store.set({ draft: { el, x: e.clientX, y: e.clientY, kind: "comment", comment: "" }, openItem: null });
       }}
     />
@@ -161,69 +162,42 @@ function CaptureLayer({ store }: { store: Store }) {
 
 declare global {
   interface Window {
-    __glassmark?: boolean;
+    __fastmark?: boolean;
   }
 }
+
+const KIND_TITLE: Record<Draft["kind"], string> = { comment: "Comment", pick: "Pick", draw: "Drawing", text: "Text" };
 
 function Composer({ store }: { store: Store }) {
   const s = useStore(store);
   const d = s.draft!;
-  const ref = useRef<HTMLTextAreaElement>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  useLayoutEffect(() => ref.current?.focus(), []);
-  const pos = clampBox(d.x, d.y, 320, 170);
+  const pos = clampBox(d.x, d.y, 320, 190);
+  const extra = d.extra?.length ? ` +${d.extra.length}` : "";
+  const title = d.kind === "pick" ? `Pick · ${shortLabel(d.el)}${extra}` : KIND_TITLE[d.kind];
 
-  const doSave = async () => {
-    const comment = (ref.current?.value ?? "").trim();
+  const doSave = async (value: string) => {
+    const comment = value.trim();
     if (!comment || busy) return;
     setBusy(true);
     const error = await saveDraft(store, d, comment);
     setBusy(false);
     if (error) setErr(error);
   };
-  const save = () => store.track(doSave());
-
-  const onKey = (e: TargetedKeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      save();
-    } else if (e.key === "Escape") {
-      e.preventDefault();
-      store.set({ draft: null });
-    }
-  };
-
   return (
-    <div class="popover glass" style={{ left: `${pos.left}px`, top: `${pos.top}px` }} role="dialog" aria-label="New comment">
-      <textarea
-        ref={ref}
-        class="field"
-        data-glassmark-field
-        placeholder="What should change?"
-        onKeyDown={onKey}
-      />
-      <div class="row">
-        {CHIPS.map((c) => (
-          <button
-            class="btn chip"
-            aria-pressed={d.chip === c}
-            onClick={() => store.set((st) => ({ draft: { ...st.draft!, chip: st.draft!.chip === c ? undefined : (c as Chip) } }))}
-          >
-            {c}
-          </button>
-        ))}
-      </div>
-      {err && <div class="meta" role="alert">{err}</div>}
-      <div class="row end">
-        <button class="btn" onClick={() => store.set({ draft: null })}>
-          Cancel <kbd>Esc</kbd>
-        </button>
-        <button class="btn primary" disabled={busy} onClick={save}>
-          Save <kbd>↵</kbd>
-        </button>
-      </div>
-    </div>
+    <EditorBox
+      label="New comment"
+      title={title}
+      left={pos.left}
+      top={pos.top}
+      placeholder="What should change?"
+      action="Save"
+      busy={busy}
+      error={err}
+      onSave={(v) => store.track(doSave(v))}
+      onCancel={() => store.set({ draft: null })}
+    />
   );
 }
 
@@ -236,7 +210,6 @@ export async function saveDraft(store: Store, d: Draft, comment: string, extraSh
     kind: d.kind,
     status: "draft",
     comment,
-    chip: d.chip,
     site: location.origin,
     url: location.href,
     title: document.title.slice(0, 200),
@@ -260,17 +233,16 @@ export async function saveDraft(store: Store, d: Draft, comment: string, extraSh
   const shotsOn = screenshotsOn(settings, location.origin);
   const ev = await collectEvidence(item, {
     host: store.host,
+    root: store.root,
     screenshots: shotsOn && d.kind !== "text",
-    selectors: settings.redactSelectors,
     point: { x: d.x, y: d.y },
     target: el,
     rect: d.crop,
-    redact: d.redact,
     keep: d.kind === "draw" ? store.root.querySelector<HTMLElement>(".draw-live") : null,
   });
   const shots = shotsOn ? [...ev.screenshots, ...extraShots] : [];
   const res = await rpc<{ item?: Item; error?: string }>({ t: "save", item: { ...item, errors: ev.errors }, screenshots: shots });
-  if (!res || res.error) return res?.error ?? "Glassmark couldn't save this item";
+  if (!res || res.error) return res?.error ?? "Fastmark couldn't save this item";
   store.set((st) => ({
     draft: null,
     items: upsert(st.items, res.item!),
@@ -288,30 +260,22 @@ function ItemCard({ store, id }: { store: Store; id: string }) {
   const s = useStore(store);
   const item = s.items.find((i) => i.id === id);
   const [reopen, setReopen] = useState(false);
-  const replyRef = useRef<HTMLTextAreaElement>(null);
-  const noteRef = useRef<HTMLTextAreaElement>(null);
   if (!item) return null;
   const p = anchorPoint(item);
   const pos = clampBox(p.x, p.y, 320, 260);
   const close = () => store.set({ openItem: null });
   const question = item.status === "needs_input";
 
-  const sendReply = async () => {
-    const body = replyRef.current?.value.trim();
+  const sendReply = async (value: string) => {
+    const body = value.trim();
     if (!body) return;
     const r = await rpc<{ error?: string }>({ t: "reply", id: item.id, body });
     if (r?.error) store.toast(r.error);
-    else if (replyRef.current) replyRef.current.value = "";
+    else close();
   };
 
-  return (
-    <div class="popover glass" style={{ left: `${pos.left}px`, top: `${pos.top}px` }} role="dialog" aria-label="Item">
-      <div class="row">
-        <span class={`badge tone-${tone(item.status)}`}>
-          <span class="dot" /> {item.status === "claimed" ? "Agent working" : STATUS_LABEL[item.status]}
-        </span>
-        {item.chip && <span class="meta">· {item.chip}</span>}
-      </div>
+  const head = (
+    <>
       <div>{item.comment}</div>
       {item.thread.length > 0 && (
         <div class="thread">
@@ -338,29 +302,46 @@ function ItemCard({ store, id }: { store: Store; id: string }) {
           {item.resolution.summary}
         </div>
       )}
-      {item.status !== "draft" && item.status !== "resolved" && (
-        <textarea
-          ref={replyRef}
-          class="field"
-          data-glassmark-field
-          rows={2}
-          placeholder={question ? "Answer the agent" : "Note for the agent"}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
-              e.preventDefault();
-              sendReply();
-            } else if (e.key === "Escape") close();
-          }}
-        />
-      )}
-      {item.status === "resolved" && reopen && (
-        <textarea ref={noteRef} class="field" data-glassmark-field rows={2} placeholder="What's still wrong? (optional)" />
-      )}
+    </>
+  );
+  const status = item.status === "claimed" ? "Agent working" : STATUS_LABEL[item.status];
+
+  // Open items take a note or an answer; a resolved one being reopened takes what's still wrong.
+  if (item.status !== "draft" && item.status !== "resolved") {
+    return (
+      <EditorBox label="Item" title={status} left={pos.left} top={pos.top} placeholder={question ? "Answer the agent" : "Note for the agent"} action="Send" onSave={sendReply} onCancel={close}>
+        {head}
+      </EditorBox>
+    );
+  }
+  if (item.status === "resolved" && reopen) {
+    return (
+      <EditorBox
+        label="Item"
+        title="Reopen"
+        left={pos.left}
+        top={pos.top}
+        placeholder="What's still wrong? (optional)"
+        action="Reopen"
+        onSave={async (v) => {
+          await rpc({ t: "reopen", id: item.id, note: v.trim() || undefined });
+          close();
+        }}
+        onCancel={() => setReopen(false)}
+      >
+        {head}
+      </EditorBox>
+    );
+  }
+  return (
+    <div class="popover glass editor" style={{ left: `${pos.left}px`, top: `${pos.top}px` }} role="dialog" aria-label="Item">
+      <div class="meta editor-title">{status}</div>
+      {head}
       <div class="row end">
         <button class="btn" onClick={close}>
-          Close
+          Close <kbd>Esc</kbd>
         </button>
-        {item.status === "resolved" && !reopen && (
+        {item.status === "resolved" && (
           <>
             <button class="btn" onClick={() => setReopen(true)}>
               Reopen
@@ -369,11 +350,6 @@ function ItemCard({ store, id }: { store: Store; id: string }) {
               Accept
             </button>
           </>
-        )}
-        {item.status === "resolved" && reopen && (
-          <button class="btn primary" onClick={async () => { await rpc({ t: "reopen", id: item.id, note: noteRef.current?.value }); close(); }}>
-            Reopen
-          </button>
         )}
       </div>
     </div>
@@ -389,7 +365,7 @@ function Toolbar({ store }: { store: Store }) {
   else if (session?.tunnel === "down") status = "Link down, retrying";
   else if (session?.ended) status = "Session ended";
   return (
-    <div class="toolbar glass" role="toolbar" aria-label="Glassmark" data-viewport={s.vp.emulated ? (s.vp.mobile ? "device" : "emulated") : "native"}>
+    <div class="toolbar glass" role="toolbar" aria-label="Fastmark" data-viewport={s.vp.emulated ? (s.vp.mobile ? "device" : "emulated") : "native"}>
       {MODES.map((m) => (
         <button
           class="btn icon"
@@ -401,6 +377,15 @@ function Toolbar({ store }: { store: Store }) {
           {ICON(m.icon)}
         </button>
       ))}
+      <button
+        class="btn icon"
+        aria-pressed={s.deviceBar}
+        aria-label="Viewport sizes"
+        title="Viewport sizes (W)"
+        onClick={() => store.set({ deviceBar: !s.deviceBar })}
+      >
+        {ICON(VIEWPORT)}
+      </button>
       {status && <span class="label">{status}</span>}
     </div>
   );
@@ -429,9 +414,9 @@ function AskErrorCapture({ store }: { store: Store }) {
 export async function viewport(store: Store, op: ViewportOp): Promise<void> {
   const r = await rpc<ViewportState & { error?: string; needsPermission?: boolean }>({ t: "viewport", op });
   if (!r) return;
-  store.set({ vp: { emulated: r.emulated, mobile: r.mobile } });
-  if (r.error) store.toast(`Viewport: ${r.error}`);
-  else if (r.needsPermission) store.toast("Allow narrow widths in the window that opened");
+  store.set({ vp: { emulated: r.emulated, mobile: r.mobile, width: r.width, height: r.height, fixedHeight: r.fixedHeight, scale: r.scale } });
+  if (r.error) store.toast(`Viewport sizes failed: ${r.error}`);
+  else if (r.needsPermission) store.toast("Allow viewport sizes in the window that opened, then try again");
 }
 
 /** Drag the viewport's right edge to resize it live. */
@@ -469,48 +454,109 @@ function ResizeHandle({ store }: { store: Store }) {
   );
 }
 
-function WidthInput({ store }: { store: Store }) {
-  const ref = useRef<HTMLInputElement>(null);
-  const [device, setDevice] = useState(store.state.vp.mobile);
-  useLayoutEffect(() => {
-    // Set once: a value prop would reset the field on every re-render.
-    if (ref.current) ref.current.value = String(Math.round(innerWidth));
-    ref.current?.focus();
-    ref.current?.select();
+/** The toolbar's three device presets (CSS px). */
+export const DEVICE_PRESETS = [
+  { label: "Mobile", width: 375, height: 667, device: true },
+  { label: "Tablet", width: 768, height: 1024, device: true },
+  { label: "Desktop", width: 1280, height: 800, device: false },
+] as const;
+
+const VIEWPORT = "M3 5h13v10H3zM7 19h5M9.5 15v4M18 9h3v10h-3z";
+const ROTATE = "M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3M18 3v4h-4M6 21v-4h4";
+const TOUCH = "M7 3h10a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2";
+const RESET = "M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5";
+const CLOSE = "M6 6l12 12M18 6L6 18";
+
+/**
+ * The viewport toolbar (ARCHITECTURE.md: Viewport), like a browser's device toolbar: three
+ * presets, width × height, device mode, rotate and reset. Sizes are emulated
+ * inside the tab and scaled to fit; the window is never resized.
+ */
+function DeviceBar({ store }: { store: Store }) {
+  const s = useStore(store);
+  const vp = s.vp;
+  const w = useRef<HTMLInputElement>(null);
+  const h = useRef<HTMLInputElement>(null);
+  const [, redraw] = useState(0);
+  useEffect(() => {
+    const onResize = () => redraw((n) => n + 1);
+    addEventListener("resize", onResize);
+    return () => removeEventListener("resize", onResize);
   }, []);
+  const width = vp.emulated && vp.width ? vp.width : Math.round(innerWidth);
+  const height = vp.emulated && vp.height ? vp.height : Math.round(innerHeight);
+  const heightText = vp.emulated && !vp.fixedHeight ? "" : String(height);
+  // Show the current size unless the user is typing in that field.
+  useLayoutEffect(() => {
+    const active = store.root?.activeElement;
+    if (w.current && active !== w.current) w.current.value = String(width);
+    if (h.current && active !== h.current) h.current.value = heightText;
+  });
+  const inner = () => ({ width: innerWidth, height: innerHeight });
+  const set = (op: { width: number; height?: number | null; device?: boolean }) => viewport(store, { kind: "set", ...op, inner: inner() });
   const apply = () => {
-    const width = Number(ref.current?.value);
-    if (!Number.isFinite(width) || width <= 0) return;
-    store.set({ widthInput: false });
-    viewport(store, { kind: "set", width, device, inner: { width: innerWidth, height: innerHeight } });
+    const nw = Number(w.current?.value);
+    const raw = h.current?.value.trim() ?? "";
+    const nh = raw === "" ? null : Number(raw);
+    if (!Number.isFinite(nw) || nw <= 0 || (nh !== null && (!Number.isFinite(nh) || nh <= 0))) return;
+    set({ width: nw, height: nh });
   };
+  const field = (ref: typeof w, label: string, placeholder?: string) => (
+    <input
+      ref={ref}
+      class="field"
+      type="number"
+      min={200}
+      max={4000}
+      placeholder={placeholder}
+      data-fastmark-field
+      aria-label={label}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          apply();
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          const el = e.currentTarget as HTMLInputElement;
+          el.blur();
+          redraw((n) => n + 1);
+        }
+      }}
+    />
+  );
+  const active = (p: (typeof DEVICE_PRESETS)[number]) => vp.emulated && vp.width === p.width && vp.height === p.height && vp.fixedHeight;
   return (
-    <div class="popover glass width-input" role="dialog" aria-label="Exact width">
-      <div class="row">
-        <input
-          ref={ref}
-          class="field"
-          type="number"
-          min={200}
-          max={4000}
-          data-glassmark-field
-          aria-label="Width in CSS pixels"
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              apply();
-            } else if (e.key === "Escape") {
-              e.preventDefault();
-              store.set({ widthInput: false });
-            }
-          }}
-        />
-        <span class="meta">px</span>
-      </div>
-      <label class="row meta">
-        <input type="checkbox" checked={device} onChange={(e) => setDevice((e.target as HTMLInputElement).checked)} />
-        Exact device (pixel ratio, touch, mobile layout)
-      </label>
+    <div class="device-bar glass" role="toolbar" aria-label="Viewport" data-viewport={vp.emulated ? (vp.mobile ? "device" : "emulated") : "native"}>
+      {DEVICE_PRESETS.map((p) => (
+        <button class="btn" aria-pressed={!!active(p)} title={`${p.width} × ${p.height}`} onClick={() => set(p)}>
+          {p.label}
+        </button>
+      ))}
+      <span class="sep" />
+      {field(w, "Width")}
+      <span class="meta">×</span>
+      {field(h, "Height", "fill")}
+      {vp.emulated && vp.scale !== undefined && vp.scale < 1 && <span class="meta">{Math.round(vp.scale * 100)}%</span>}
+      <span class="sep" />
+      <button
+        class="btn icon"
+        aria-label="Device mode"
+        title="Device mode: pixel ratio, touch and mobile layout"
+        aria-pressed={vp.emulated && vp.mobile}
+        onClick={() => set({ width, device: !(vp.emulated && vp.mobile) })}
+      >
+        {ICON(TOUCH)}
+      </button>
+      <button class="btn icon" aria-label="Rotate" title="Rotate (swap width and height)" onClick={() => viewport(store, { kind: "swap", inner: inner() })}>
+        {ICON(ROTATE)}
+      </button>
+      <button class="btn icon" aria-label="Reset" title="Back to the tab's own size" disabled={!vp.emulated} onClick={() => viewport(store, { kind: "viewportRestore", inner: inner() })}>
+        {ICON(RESET)}
+      </button>
+      <button class="btn icon" aria-label="Close viewport toolbar" title="Close (the size stays)" onClick={() => store.set({ deviceBar: false })}>
+        {ICON(CLOSE)}
+      </button>
     </div>
   );
 }
@@ -524,8 +570,8 @@ export async function sendAll(store: Store): Promise<void> {
 
 function Help({ store }: { store: Store }) {
   return (
-    <div class="help glass" role="dialog" aria-label="Glassmark keys" onClick={() => store.set({ help: false })}>
-      <h2>Glassmark keys</h2>
+    <div class="help glass" role="dialog" aria-label="Fastmark keys" onClick={() => store.set({ help: false })}>
+      <h2>Fastmark keys</h2>
       <dl>
         {HELP.map(([k, v]) => (
           <>

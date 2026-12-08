@@ -1,6 +1,7 @@
+import type { ViewportState } from "../background/viewport";
 // Tiny observable store for the overlay.
 import { useEffect, useState } from "preact/hooks";
-import type { Item, Chip, Rect, Stroke, StrokeTool } from "../shared/item";
+import type { Item, Rect, Stroke, StrokeTool } from "../shared/item";
 import type { Snapshot } from "../shared/messages";
 import { withDefaults } from "../shared/settings";
 
@@ -16,14 +17,11 @@ export interface DraftTarget {
 export interface Draft extends DraftTarget {
   kind: Item["kind"];
   comment: string;
-  chip?: Chip;
   drawing?: Item["drawing"];
   textEdit?: Item["textEdit"];
   textQuote?: Item["anchor"]["textQuote"];
   /** Viewport rect to crop around instead of the element's box. */
   crop?: Rect;
-  /** Viewport rects to pixelate (blur boxes). */
-  redact?: Rect[];
 }
 
 export interface DrawState {
@@ -41,19 +39,26 @@ export interface OverlayState {
   pick: { el: Element | null; extra: Element[] };
   draw: DrawState;
   /** Viewport emulation state for this tab. */
-  vp: { emulated: boolean; mobile: boolean };
-  /** The exact-width input (W) is open. */
-  widthInput: boolean;
+  vp: ViewportState;
+  /** The viewport toolbar (W) is open. */
+  deviceBar: boolean;
   /** Text mode: show original text instead of edits (\\ toggles). */
   showOriginal: boolean;
   openItem: string | null;
   /** The slide-over panel is open; panelSrc is its frame URL once registered. */
   panel: boolean;
   panelSrc: string | null;
+  /** Where the panel window sits: null = docked on the right; pinned = opens by itself on this site. */
+  panelWin: PanelWin;
   hidden: boolean;
   help: boolean;
   toast: string | null;
   passNext: boolean;
+}
+
+export interface PanelWin {
+  box: { x: number; y: number; width: number; height: number } | null;
+  pinned: boolean;
 }
 
 type Listener = () => void;
@@ -78,10 +83,11 @@ export class Store {
     draw: { tool: "pen", strokes: [], current: null },
     showOriginal: false,
     vp: { emulated: false, mobile: false },
-    widthInput: false,
+    deviceBar: false,
     openItem: null,
     panel: false,
     panelSrc: null,
+    panelWin: { box: null, pinned: false },
     hidden: false,
     help: false,
     toast: null,

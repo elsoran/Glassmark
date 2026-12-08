@@ -6,13 +6,14 @@ import { buildKeyMap, isEditableTarget, keyEventPath, resolveKey, type Action } 
 import type { Broadcast, Snapshot } from "../shared/messages";
 import type { Item } from "../shared/item";
 import { App, sendAll, upsert, viewport } from "./app";
+import type { ViewportState } from "../background/viewport";
 import { elementAt } from "./context";
 import { overlayCSS } from "./overlay.css";
 import { rpc } from "./rpc";
 import { Store, type Mode } from "./store";
 import { handleModeKey } from "./modes";
 import { listenForErrors, setZoom } from "./evidence";
-import { panelCSS, setPanel } from "./panel";
+import { panelCSS, restorePanel, setPanel } from "./panel";
 
 
 function sheet(css: string): CSSStyleSheet | null {
@@ -34,7 +35,7 @@ class Overlay {
   private cleanups: (() => void)[] = [];
 
   constructor() {
-    this.host = document.createElement("glassmark-root");
+    this.host = document.createElement("fastmark-root");
     this.host.setAttribute("style", "all: initial; position: fixed; inset: 0; pointer-events: none; z-index: 2147483647;");
     this.root = this.host.attachShadow({ mode: __DEV__ ? "open" : "closed" });
     const css = [glassCSS, overlayCSS, panelCSS];
@@ -64,10 +65,11 @@ class Overlay {
     this.store.subscribe(() => this.sync());
     listenForErrors();
     rpc<number>({ t: "zoom" }).then((z) => setZoom(z));
-    rpc<{ emulated: boolean; mobile: boolean }>({ t: "viewportState" }).then((vp) => vp && this.store.set({ vp }));
+    rpc<ViewportState>({ t: "viewportState" }).then((vp) => vp && this.store.set({ vp }));
     rpc<Snapshot>({ t: "snapshot" }).then((s) => s && this.apply(s));
     rpc<Item[]>({ t: "items", site: location.origin }).then((items) => items && this.store.set({ items }));
     if (openPanel) setPanel(this.store, true);
+    restorePanel(this.store);
   }
 
   show(): void {
@@ -79,7 +81,7 @@ class Overlay {
     }
   }
 
-  /** Keep page handlers from seeing events that start inside Glassmark UI. */
+  /** Keep page handlers from seeing events that start inside Fastmark UI. */
   private isolateEvents(): void {
     const stop = (e: Event) => e.stopPropagation();
     for (const t of ["keydown", "keyup", "keypress", "input", "focusin", "focusout", "pointerdown", "pointerup", "pointermove", "mousedown", "mouseup", "click", "dblclick", "contextmenu", "wheel", "touchstart", "touchend"]) {
@@ -127,7 +129,7 @@ class Overlay {
     this.watchBlurCost();
   }
 
-  /** Pause blur while scrolling if frames run long (spec 5.7 guardrail). */
+  /** Pause blur while scrolling if frames run long (ARCHITECTURE.md: Visual style). */
   private watchBlurCost(): void {
     let last = 0;
     let slow = 0;
@@ -192,7 +194,8 @@ class Overlay {
 
   private lastHidden = false;
   private sync(): void {
-    this.stage.toggleAttribute("data-panel", this.store.state.panel);
+    // Centred UI only moves aside for the docked panel; a floating window goes where you put it.
+    this.stage.toggleAttribute("data-panel", this.store.state.panel && !this.store.state.panelWin.box);
     const h = this.store.state.hidden;
     if (h !== this.lastHidden) {
       this.lastHidden = h;
@@ -222,7 +225,7 @@ class Overlay {
           this.destroy();
           break;
         case "viewport":
-          this.store.set({ vp: { emulated: msg.state.emulated, mobile: msg.state.mobile } });
+          this.store.set({ vp: msg.state });
           break;
         case "panel":
           // From the panel's close button or Escape, or the toolbar icon (toggle).
@@ -267,7 +270,7 @@ class Overlay {
   private onKey(e: KeyboardEvent): void {
     const st = this.store.state;
     const site = st.snapshot.settings.sites[location.origin];
-    // Typing in an editable field (the page's or Glassmark's own) is never a shortcut.
+    // Typing in an editable field (the page's or Fastmark's own) is never a shortcut.
     if (isEditableTarget(keyEventPath(e, this.host, this.root))) return;
     // Mode-specific keys first (draw tools, pick navigation, text toggle).
     if (handleModeKey(this, e)) {
@@ -291,8 +294,8 @@ class Overlay {
     const setMode = (mode: Mode) => this.store.setMode(mode);
     switch (action) {
       case "escape":
+        // Esc on the page never closes the panel, so switching tools keeps it open (L or ✕ close it).
         if (st.help) this.store.set({ help: false });
-        else if (st.panel) setPanel(this.store, false);
         else if (st.draft || st.openItem) this.store.set({ draft: null, openItem: null });
         else setMode("mouse");
         break;
@@ -320,7 +323,7 @@ class Overlay {
         this.toast("Next key goes to the page");
         break;
       case "exactWidth":
-        this.store.set({ widthInput: true, draft: null, openItem: null });
+        this.store.set({ deviceBar: !st.deviceBar, draft: null, openItem: null });
         break;
       default:
         viewport(this.store, { kind: action, inner: { width: innerWidth, height: innerHeight } });
@@ -331,16 +334,16 @@ class Overlay {
     for (const c of this.cleanups) c();
     render(null, this.stage);
     this.host.remove();
-    window.__glassmark = false;
+    window.__fastmark = false;
   }
 }
 
 async function boot(): Promise<void> {
-  if (window.__glassmark) return;
-  window.__glassmark = true;
+  if (window.__fastmark) return;
+  window.__fastmark = true;
   const r = await rpc<{ arm: boolean; panel?: boolean }>({ t: "shouldArm" }).catch(() => ({ arm: false, panel: false }));
   if (!r?.arm) {
-    window.__glassmark = false;
+    window.__fastmark = false;
     return;
   }
   const start = () => new Overlay().mount(!!r.panel);

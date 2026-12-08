@@ -1,4 +1,4 @@
-// Package cli implements the glassmark command: the native host entry point
+// Package cli implements the fastmark command: the native host entry point
 // plus status, quit, doctor, install and uninstall.
 package cli
 
@@ -21,11 +21,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/elsoran/glassmark/bridge/internal/agentapi"
-	"github.com/elsoran/glassmark/bridge/internal/host"
-	"github.com/elsoran/glassmark/bridge/internal/install"
-	"github.com/elsoran/glassmark/bridge/internal/tunnel"
-	"github.com/elsoran/glassmark/bridge/internal/update"
+	"github.com/elsoran/fastmark/bridge/internal/agentapi"
+	"github.com/elsoran/fastmark/bridge/internal/host"
+	"github.com/elsoran/fastmark/bridge/internal/install"
+	"github.com/elsoran/fastmark/bridge/internal/tunnel"
+	"github.com/elsoran/fastmark/bridge/internal/update"
 )
 
 // Set at build time with -ldflags.
@@ -36,14 +36,14 @@ var (
 
 // Home returns the data directory.
 func Home() string {
-	if h := os.Getenv("GLASSMARK_HOME"); h != "" {
+	if h := os.Getenv("FASTMARK_HOME"); h != "" {
 		return h
 	}
 	if runtime.GOOS == "windows" {
-		return filepath.Join(os.Getenv("LOCALAPPDATA"), "Glassmark")
+		return filepath.Join(os.Getenv("LOCALAPPDATA"), "Fastmark")
 	}
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".glassmark")
+	return filepath.Join(home, ".fastmark")
 }
 
 func exe() string {
@@ -65,7 +65,7 @@ func self() string {
 }
 
 func cloudflared() string {
-	if p := os.Getenv("GLASSMARK_CLOUDFLARED"); p != "" {
+	if p := os.Getenv("FASTMARK_CLOUDFLARED"); p != "" {
 		return p
 	}
 	return filepath.Join(filepath.Dir(self()), "cloudflared"+exe())
@@ -73,7 +73,7 @@ func cloudflared() string {
 
 func extensionIDs() []string {
 	ids := []string{ExtensionID}
-	if extra := os.Getenv("GLASSMARK_EXTENSION_ID"); extra != "" {
+	if extra := os.Getenv("FASTMARK_EXTENSION_ID"); extra != "" {
 		ids = strings.Split(extra, ",")
 	}
 	return ids
@@ -101,9 +101,9 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	case "uninstall":
 		return uninstall(args[1:], stdin, stdout, stderr)
 	case "update":
-		return updateCmd(stdout, stderr)
+		return updateCmd(args[1:], stdout, stderr)
 	case "version", "--version", "-v":
-		fmt.Fprintln(stdout, "glassmark", Version)
+		fmt.Fprintln(stdout, "fastmark", Version)
 		return 0
 	case "help", "--help", "-h":
 		usage(stdout)
@@ -115,14 +115,15 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 }
 
 func usage(w io.Writer) {
-	fmt.Fprint(w, `glassmark: the Glassmark app. The browser extension starts it; you rarely need to.
+	fmt.Fprint(w, `fastmark: the Fastmark app. The browser extension starts it; you rarely need to.
 
-  glassmark status      show the current review session
-  glassmark quit        end the current review session
-  glassmark doctor      check the installation
-  glassmark update      install the latest release
-  glassmark uninstall   remove the app, its data and browser registrations
-  glassmark version
+  fastmark status      show the current review session
+  fastmark quit        end the current review session
+  fastmark doctor      check the installation
+  fastmark update      install the latest release (--prerelease to follow
+                        prereleases from now on, --stable to stop)
+  fastmark uninstall   remove the app, its data and browser registrations
+  fastmark version
 `)
 }
 
@@ -141,7 +142,7 @@ func runHost(origin string, stdin io.Reader, stdout, stderr io.Writer) int {
 		c := &http.Client{Timeout: 15 * time.Second}
 		return update.Check(ctx, c, Home(), Version, time.Now())
 	}
-	if os.Getenv("GLASSMARK_TUNNEL_STUB") == "1" {
+	if os.Getenv("FASTMARK_TUNNEL_STUB") == "1" {
 		cfg.TunnelPattern = tunnel.StubURL
 		cfg.Probe = func(ctx context.Context, base string) error { return nil }
 	}
@@ -186,7 +187,7 @@ var errNoSession = errors.New("no session running")
 func status(stdout, stderr io.Writer) int {
 	resp, err := control("GET", "/status")
 	if err != nil {
-		fmt.Fprintln(stdout, "No review session is running. Open the Glassmark extension to start one.")
+		fmt.Fprintln(stdout, "No review session is running. Open the Fastmark extension to start one.")
 		return 1
 	}
 	defer resp.Body.Close()
@@ -235,7 +236,7 @@ func check(w io.Writer, ok bool, label, detail string) bool {
 func doctor(w io.Writer) int {
 	good := true
 	bin := self()
-	fmt.Fprintf(w, "glassmark %s at %s\n", Version, bin)
+	fmt.Fprintf(w, "fastmark %s at %s\n", Version, bin)
 
 	cf := cloudflared()
 	out, err := exec.Command(cf, "--version").Output()
@@ -268,7 +269,7 @@ func doctor(w io.Writer) int {
 
 	if resp, err := control("GET", "/status"); err == nil {
 		resp.Body.Close()
-		check(w, true, "session", "running (see glassmark status)")
+		check(w, true, "session", "running (see fastmark status)")
 	} else {
 		check(w, true, "session", "none running")
 	}
@@ -300,8 +301,17 @@ func installCmd(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("install", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	id := fs.String("extension-id", ExtensionID, "extension ID to allow")
+	zipPath := fs.String("extension-zip", "", "unpack this extension zip into the data directory, for loading unpacked")
 	if err := fs.Parse(args); err != nil {
 		return 2
+	}
+	if *zipPath != "" {
+		dir := install.ExtensionDir(Home())
+		if err := install.UnpackExtension(*zipPath, dir); err != nil {
+			fmt.Fprintln(stderr, "unpacking the extension:", err)
+			return 1
+		}
+		fmt.Fprintf(stdout, "Extension unpacked to %s\n", dir)
 	}
 	res, err := install.Install(install.DefaultEnv(), self(), *id)
 	if err != nil {
@@ -336,7 +346,7 @@ func uninstall(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	yes := len(args) > 0 && (args[0] == "--yes" || args[0] == "-y")
 	home := Home()
 	if !yes {
-		fmt.Fprintf(stdout, "This removes the Glassmark app, its browser registrations and all saved items in %s.\nContinue? [y/N] ", home)
+		fmt.Fprintf(stdout, "This removes the Fastmark app, its browser registrations and all saved items in %s.\nContinue? [y/N] ", home)
 		line, _ := bufio.NewReader(stdin).ReadString('\n')
 		if a := strings.ToLower(strings.TrimSpace(line)); a != "y" && a != "yes" {
 			fmt.Fprintln(stdout, "Cancelled.")
@@ -356,26 +366,40 @@ func uninstall(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if err := removeAll(home, bin); err != nil {
 		fmt.Fprintln(stderr, "warning:", err)
 	}
-	fmt.Fprintln(stdout, "Glassmark app removed. Remove the browser extension from the browser's extensions page.")
+	fmt.Fprintln(stdout, "Fastmark app removed. Remove the browser extension from the browser's extensions page.")
 	return 0
 }
 
-func updateCmd(stdout, stderr io.Writer) int {
+func updateCmd(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("update", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	pre := fs.Bool("prerelease", false, "include prereleases, now and in later updates")
+	stable := fs.Bool("stable", false, "only stable releases, now and in later updates")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	home := Home()
+	if *pre || *stable {
+		if err := update.SetPrerelease(home, *pre && !*stable); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	c := &http.Client{Timeout: 2 * time.Minute}
 	cleanupOld()
-	rel, err := update.Latest(ctx, c)
+	rel, err := update.Latest(ctx, c, update.Prerelease(home, Version))
 	if err != nil {
 		fmt.Fprintln(stderr, "Couldn't check for updates:", err)
 		return 1
 	}
 	if !update.Newer(Version, rel.Version) {
-		fmt.Fprintf(stdout, "Glassmark %s is up to date.\n", Version)
+		fmt.Fprintf(stdout, "Fastmark %s is up to date.\n", Version)
 		return 0
 	}
-	fmt.Fprintf(stdout, "Updating Glassmark %s to %s...\n", Version, rel.Version)
-	tmp, err := os.MkdirTemp("", "glassmark-update-")
+	fmt.Fprintf(stdout, "Updating Fastmark %s to %s...\n", Version, rel.Version)
+	tmp, err := os.MkdirTemp("", "fastmark-update-")
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
@@ -405,7 +429,10 @@ func updateCmd(stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "The install script failed:", err)
 		return 1
 	}
-	fmt.Fprintf(stdout, "Updated to %s. If you loaded the extension unpacked, get the new extension from %s and reload it.\n", rel.Version, rel.URL)
+	fmt.Fprintf(stdout, "Updated to %s.\n", rel.Version)
+	if _, err := os.Stat(filepath.Join(install.ExtensionDir(home), "manifest.json")); err == nil {
+		fmt.Fprintf(stdout, "If you loaded the extension unpacked from %s, click Reload on Fastmark in your browser's extensions page.\n", install.ExtensionDir(home))
+	}
 	return 0
 }
 

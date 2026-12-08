@@ -1,8 +1,6 @@
-// Item model (spec 6.4). Mirrors bridge/internal/item.
+// Item model (ARCHITECTURE.md: Captured data). Mirrors bridge/internal/item.
 export type ItemStatus = "draft" | "sent" | "claimed" | "needs_input" | "resolved" | "accepted" | "reopened";
 export type ItemKind = "comment" | "pick" | "draw" | "text";
-export type Chip = "bug" | "copy" | "layout" | "style" | "question";
-export const CHIPS: Chip[] = ["bug", "copy", "layout", "style", "question"];
 
 export type Rect = { x: number; y: number; width: number; height: number };
 export type Point = { x: number; y: number };
@@ -39,7 +37,7 @@ export interface Anchor {
   textQuote?: { exact: string; prefix: string; suffix: string };
 }
 
-export type StrokeTool = "pen" | "rect" | "arrow" | "blur";
+export type StrokeTool = "pen" | "rect" | "arrow";
 export interface Stroke {
   tool: StrokeTool;
   points: [number, number][];
@@ -74,7 +72,6 @@ export interface Item {
   kind: ItemKind;
   status: ItemStatus;
   comment: string;
-  chip?: Chip;
   site: string;
   url: string;
   title: string;

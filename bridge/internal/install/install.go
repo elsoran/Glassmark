@@ -13,7 +13,7 @@ import (
 )
 
 // HostName is the native messaging host name.
-const HostName = "dev.glassmark.bridge"
+const HostName = "dev.fastmark.bridge"
 
 // Browser describes where one browser keeps its user data and host manifests.
 type Browser struct {
@@ -128,7 +128,7 @@ func ValidExtensionID(id string) bool {
 }
 
 func NewManifest(binary, extensionID string) Manifest {
-	return Manifest{Name: HostName, Description: "Glassmark bridge", Path: binary, Type: "stdio", AllowedOrigins: []string{Origin(extensionID)}}
+	return Manifest{Name: HostName, Description: "Fastmark bridge", Path: binary, Type: "stdio", AllowedOrigins: []string{Origin(extensionID)}}
 }
 
 // Result of installing for one browser.

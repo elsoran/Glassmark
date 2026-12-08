@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { accessibleName, elementContext, looksGenerated, looksUtility, selectorFor } from "../src/content/context";
 
 describe("selectorFor", () => {
-  it("follows the spec's priority and stays unique", () => {
+  it("follows the selector priority and stays unique", () => {
     document.body.innerHTML = `
       <button data-testid="save" id="save-btn">Save</button>
       <div id="main"><span>One</span><span>Two</span></div>
@@ -65,5 +65,44 @@ describe("elementContext", () => {
   it("computes accessible names from labels", () => {
     document.body.innerHTML = `<label for="s">Subject</label><input id="s">`;
     expect(accessibleName(document.querySelector("input")!)).toBe("Subject");
+  });
+});
+
+describe("usefulTarget", () => {
+  const box = (el: Element, left: number, top: number, width: number, height: number) =>
+    (el.getBoundingClientRect = () => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON() {} }) as DOMRect);
+
+  it("moves a click on a page-sized wrapper to the nearest element inside it", async () => {
+    const { usefulTarget } = await import("../src/content/context");
+    document.body.innerHTML = `<div id="wrap"><h1 id="title">T</h1><p id="far">P</p><div id="big"></div></div><div id="host"></div>`;
+    const wrap = document.getElementById("wrap")!;
+    const host = document.getElementById("host")!;
+    box(wrap, 0, 0, 1000, 800);
+    box(document.getElementById("title")!, 100, 100, 200, 40);
+    box(document.getElementById("far")!, 100, 600, 200, 40);
+    box(document.getElementById("big")!, 0, 0, 900, 700);
+    expect(usefulTarget(wrap, 320, 120, host, 150, 1000, 800).id).toBe("title");
+    // Nothing within reach: keep the wrapper.
+    expect(usefulTarget(wrap, 800, 350, host, 150, 1000, 800)).toBe(wrap);
+    // A normal-sized element is kept as it is.
+    const title = document.getElementById("title")!;
+    expect(usefulTarget(title, 120, 110, host, 150, 1000, 800)).toBe(title);
+  });
+});
+
+describe("isBackdrop", () => {
+  const box = (el: Element, left: number, top: number, width: number, height: number) =>
+    (el.getBoundingClientRect = () => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON() {} }) as DOMRect);
+
+  it("treats an empty full-viewport fixed layer as a backdrop, not a target", async () => {
+    const { isBackdrop } = await import("../src/content/context");
+    document.body.innerHTML = `<x-mask id="mask" style="position:fixed"></x-mask><div id="shell" style="position:fixed">Text</div><div id="flow"></div><canvas id="c" style="position:fixed"></canvas>`;
+    for (const id of ["mask", "shell", "flow", "c"]) box(document.getElementById(id)!, 0, 0, 1000, 800);
+    expect(isBackdrop(document.getElementById("mask")!, 1000, 800)).toBe(true);
+    expect(isBackdrop(document.getElementById("shell")!, 1000, 800)).toBe(false); // has its own text
+    expect(isBackdrop(document.getElementById("flow")!, 1000, 800)).toBe(false); // not positioned
+    expect(isBackdrop(document.getElementById("c")!, 1000, 800)).toBe(false); // media
+    box(document.getElementById("mask")!, 100, 100, 300, 200);
+    expect(isBackdrop(document.getElementById("mask")!, 1000, 800)).toBe(false); // not full-viewport
   });
 });
