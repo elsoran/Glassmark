@@ -65,7 +65,10 @@ func main() {
 	}}
 	var ips []string
 	for i := 0; i < 60; i++ {
-		if ips, err = direct.LookupHost(context.Background(), host); err == nil && len(ips) > 0 {
+		// Prefer IPv4: some networks have no IPv6 route.
+		var addrs []net.IP
+		if addrs, err = direct.LookupIP(context.Background(), "ip4", host); err == nil && len(addrs) > 0 {
+			ips = []string{addrs[0].String()}
 			break
 		}
 		time.Sleep(time.Second)
