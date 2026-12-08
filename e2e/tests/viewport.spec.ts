@@ -74,6 +74,12 @@ test("widths the window can reach resize the window", async () => {
   await page.keyboard.press("1");
   await expect.poll(async () => (await inner(page)).w).toBe(375);
   await page.keyboard.press("4");
-  await expect.poll(async () => (await inner(page)).w).toBe(1024);
+  try {
+    await expect.poll(async () => (await inner(page)).w).toBe(1024);
+  } catch (e) {
+    const win = await env.sw.evaluate(async () => (await chrome.windows.getAll()).map((w) => [w.width, w.height, w.left, w.top, w.state]));
+    const toast = await overlay(page).locator(".toast").textContent().catch(() => "");
+    throw new Error(`${(e as Error).message}\nwindows ${JSON.stringify(win)} inner ${JSON.stringify(await inner(page))} toast ${toast}`);
+  }
   await expect(label).not.toContainText("emulated");
 });
