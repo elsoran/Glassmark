@@ -11,12 +11,18 @@ import { type Draft, type Mode, type Store, useStore } from "./store";
 import { DrawLayer, PickLayer, SavedDrawings, TextLayer } from "./modes";
 import type { ViewportOp, ViewportState } from "../background/viewport";
 
-const MODES: { mode: Mode; label: string; key: string }[] = [
-  { mode: "mouse", label: "Mouse", key: "M" },
-  { mode: "comment", label: "Comment", key: "C" },
-  { mode: "pick", label: "Pick", key: "P" },
-  { mode: "draw", label: "Draw", key: "D" },
-  { mode: "text", label: "Text", key: "T" },
+const ICON = (d: string) => (
+  <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d={d} />
+  </svg>
+);
+
+/** Mode toggles; with none on, the page works as normal (Mouse). */
+const MODES: { mode: Mode; label: string; key: string; icon: string }[] = [
+  { mode: "comment", label: "Comment", key: "C", icon: "M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" },
+  { mode: "pick", label: "Pick", key: "P", icon: "M4 4l6.5 16 2.3-6.7L19.5 11zM13 13l6 6" },
+  { mode: "draw", label: "Draw", key: "D", icon: "M15.5 4.5l4 4L8 20H4v-4zM13 7l4 4" },
+  { mode: "text", label: "Text", key: "T", icon: "M5 6V4h14v2M12 4v16M9 20h6" },
 ];
 
 function samePage(a: string, b: string): boolean {
@@ -376,28 +382,24 @@ function Toolbar({ store }: { store: Store }) {
   const session = s.snapshot.session;
   const live = !!session && !session.ended && session.tunnel === "up";
   const local = !!session && !session.ended && session.tunnel === "off" && !!session.link;
-  const drafts = s.items.filter((i) => i.status === "draft").length;
   let status = "";
   if (s.snapshot.app === "missing") status = "App not installed";
   else if (s.snapshot.app === "connecting" || session?.tunnel === "starting") status = "Starting…";
   else if (session?.tunnel === "down") status = "Link down, retrying";
   else if (session?.ended) status = "Session ended";
   return (
-    <div class="toolbar glass" role="toolbar" aria-label="Glassmark">
+    <div class="toolbar glass" role="toolbar" aria-label="Glassmark" data-viewport={s.vp.emulated ? (s.vp.mobile ? "device" : "emulated") : "native"}>
       {MODES.map((m) => (
-        <button class="btn" aria-pressed={s.mode === m.mode} title={`${m.label} (${m.key})`} onClick={() => store.setMode(m.mode)}>
-          {m.label}
+        <button
+          class="btn icon"
+          aria-pressed={s.mode === m.mode}
+          aria-label={m.label}
+          title={`${m.label} (${m.key})`}
+          onClick={() => store.setMode(s.mode === m.mode ? "mouse" : m.mode)}
+        >
+          {ICON(m.icon)}
         </button>
       ))}
-      <span class="sep" />
-      <button class="btn" disabled={!drafts} title="Send drafts (S)" onClick={() => sendAll(store)}>
-        Send{drafts ? ` ${drafts}` : ""}
-      </button>
-      <span class="sep" />
-      <span class="label" data-viewport-label>
-        {Math.round(innerWidth)} × {Math.round(innerHeight)} · {Math.round(devicePixelRatio * 100) / 100}
-        {s.vp.emulated ? (s.vp.mobile ? " · device" : " · emulated") : ""}
-      </span>
       {(live || local) && (
         <span class="live" title={live ? "A public link is open for this session" : "Local-only link"}>
           <span class="dot" />
@@ -534,7 +536,7 @@ export async function sendAll(store: Store): Promise<void> {
 }
 
 const HELP: [string, string][] = [
-  ["M / Esc", "Mouse: use the page normally"],
+  ["M / Esc", "Turn modes off and use the page normally"],
   ["C", "Comment: click anywhere to pin a comment"],
   ["P", "Pick: choose an element (↑ ↓ ← → to move)"],
   ["D", "Draw: F pen, R box, A arrow, B blur, Z undo, Enter to comment"],

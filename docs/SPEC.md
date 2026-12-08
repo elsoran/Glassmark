@@ -77,10 +77,12 @@ The handoff link is the only connection method. No agent configuration is needed
 | `D` | Draw | Stage 1: draw on a document-anchored canvas. `F` freehand (default), `R` rectangle, `A` arrow, `B` blur box, `Z` undo. Stage 2: `Enter` opens the popover anchored to the drawing's bounding box. `Esc` in stage 1 discards. |
 | `T` | Text | Select text in the page; an inline editor opens prefilled. Typing replaces the text in the live DOM. `Enter` saves, `Esc` reverts, `Tab` adds a note. `\` toggles the whole page between original and edited text. If the app re-renders the node with the original text, re-apply; if the text changed otherwise, mark the edit `stale`. |
 
-Popover: `Enter` save, `Shift+Enter` newline, `Esc` cancel. Optional chip: bug / copy / layout / style / question.
+The toolbar shows Comment, Pick, Draw and Text as icon toggles (name and key in the tooltip); with none on, Glassmark is in Mouse mode.
+
+Popover: `Enter` save, `Shift+Enter` newline, `Esc` cancel. Optional chip: bug / copy / layout / style / question. Every item needs a comment.
 
 ### 5.3 Viewport
-Toolbar shows current `width × height · dpr`. Keys: `1`–`6` presets (375, 430, 768, 1024, 1280, 1440; editable), `0` restore, `[`/`]` ±10px, `{`/`}` ±100px, `O` swap width/height, `W` exact width input. A drag handle on the viewport's right edge resizes live.
+Keys: `1`–`6` presets (375, 430, 768, 1024, 1280, 1440; editable), `0` restore, `[`/`]` ±10px, `{`/`}` ±100px, `O` swap width/height, `W` exact width input. A drag handle on the viewport's right edge resizes live.
 - Every width is rendered inside the tab with `chrome.debugger` + `Emulation.setDeviceMetricsOverride` (`debugger` is an optional permission requested on first use). The browser window is never resized. A width wider than the tab is scaled down to fit. "Exact device" also sets DPR, touch and mobile. Detach on `0`.
 
 ### 5.4 Sending, side panel, and threads

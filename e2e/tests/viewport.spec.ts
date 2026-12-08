@@ -17,13 +17,12 @@ test("presets below 500px emulate; steps, exact device, and restore", async () =
   await arm(env, page);
   const link = await waitForLink(env);
   const root = overlay(page);
-  const label = root.locator("[data-viewport-label]");
+  const bar = root.getByRole("toolbar", { name: "Glassmark" });
   const start = await inner(page);
 
   await page.keyboard.press("1");
   await expect.poll(async () => (await inner(page)).w).toBe(375);
-  await expect(label).toContainText("375 ×");
-  await expect(label).toContainText("emulated");
+  await expect(bar).toHaveAttribute("data-viewport", "emulated");
   await page.keyboard.press("]");
   await expect.poll(async () => (await inner(page)).w).toBe(385);
   await page.keyboard.press("[");
@@ -52,12 +51,12 @@ test("presets below 500px emulate; steps, exact device, and restore", async () =
   await dlg.locator("input[type=number]").fill("390");
   await dlg.locator("input[type=number]").press("Enter");
   await expect.poll(() => inner(page)).toMatchObject({ w: 390, dpr: 3, coarse: true });
-  await expect(label).toContainText("device");
+  await expect(bar).toHaveAttribute("data-viewport", "device");
 
   // 0 restores the original viewport and ends emulation.
   await page.keyboard.press("0");
   await expect.poll(() => inner(page)).toMatchObject({ w: start.w, dpr: start.dpr, coarse: false });
-  await expect(label).not.toContainText("emulated");
+  await expect(bar).toHaveAttribute("data-viewport", "native");
   expect(await page.evaluate(() => (window as unknown as { pageKeys: string[] }).pageKeys)).toEqual([]);
 });
 
@@ -65,18 +64,18 @@ test("wide widths render inside the tab without resizing the window", async () =
   const page = await openSite(env);
   await arm(env, page);
   await waitForLink(env);
-  const label = overlay(page).locator("[data-viewport-label]");
+  const bar = overlay(page).getByRole("toolbar", { name: "Glassmark" });
   const windowSize = () => env.sw.evaluate(async () => (await chrome.windows.getAll()).map((w) => [w.width, w.height, w.left, w.top, w.state]));
   const before = await windowSize();
   const start = await inner(page);
   // 1440 is wider than the test window: emulated and scaled down to fit.
   await page.keyboard.press("6");
   await expect.poll(async () => (await inner(page)).w).toBe(1440);
-  await expect(label).toContainText("emulated");
+  await expect(bar).toHaveAttribute("data-viewport", "emulated");
   await page.keyboard.press("3");
   await expect.poll(async () => (await inner(page)).w).toBe(768);
   expect(await windowSize()).toEqual(before);
   await page.keyboard.press("0");
   await expect.poll(async () => (await inner(page)).w).toBe(start.w);
-  await expect(label).not.toContainText("emulated");
+  await expect(bar).toHaveAttribute("data-viewport", "native");
 });
