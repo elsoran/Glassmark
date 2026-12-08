@@ -121,6 +121,10 @@ gh variable set RELEASE_SIGNING_PUBKEY --body "$(cut -d' ' -f1,2 release_key.pub
 
 The pinned `cloudflared` version is in `install/cloudflared-version`.
 
+## Contributing and support
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems privately as described in [SECURITY.md](SECURITY.md). If Glassmark saves you time, you can support it on [Ko-fi](https://ko-fi.com/elsoran).
+
 ## License
 
 MIT
