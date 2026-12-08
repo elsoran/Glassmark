@@ -26,7 +26,12 @@ jobs:
           node-version: 22
 
       - name: Version
+        env:
+          RELEASE_SIGNING_PUBKEY: ${{ vars.RELEASE_SIGNING_PUBKEY }}
         run: |
+          # The key may have been set from PowerShell: drop CRs and any comment after the key.
+          pub="$(printf '%s' "$RELEASE_SIGNING_PUBKEY" | tr -d '\r' | awk '{print $1, $2}')"
+          echo "PUBKEY=$pub" >> "$GITHUB_ENV"
           v="${GITHUB_REF_NAME#v}"
           echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "tag must look like v1.2.3"; exit 1; }
           echo "VERSION=$v" >> "$GITHUB_ENV"
@@ -65,29 +70,26 @@ jobs:
           (cd dist && zip -qr "../../dist/glassmark-extension-$VERSION.zip" .)
 
       - name: Install scripts
-        env:
-          RELEASE_SIGNING_PUBKEY: ${{ vars.RELEASE_SIGNING_PUBKEY }}
         run: |
-          [ -n "$RELEASE_SIGNING_PUBKEY" ] || { echo "Set the RELEASE_SIGNING_PUBKEY repository variable (see README, Releases)"; exit 1; }
+          echo "$PUBKEY" | grep -Eq '^ssh-ed25519 [A-Za-z0-9+/=]+$' || { echo "Set the RELEASE_SIGNING_PUBKEY repository variable to the ssh-ed25519 public key (see README, Releases)"; exit 1; }
           for f in install.sh install.ps1; do
-            sed "s|__RELEASE_PUBKEY__|$RELEASE_SIGNING_PUBKEY|" "install/$f" > "dist/$f"
+            sed "s|__RELEASE_PUBKEY__|$PUBKEY|" "install/$f" > "dist/$f"
           done
           ! grep -q __RELEASE_PUBKEY__ dist/install.sh dist/install.ps1
 
       - name: Checksums and signature
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
-          RELEASE_SIGNING_PUBKEY: ${{ vars.RELEASE_SIGNING_PUBKEY }}
         run: |
           [ -n "$RELEASE_SIGNING_KEY" ] || { echo "Set the RELEASE_SIGNING_KEY secret (see README, Releases)"; exit 1; }
           (cd dist && sha256sum glassmark_* "glassmark-extension-$VERSION.zip" install.sh install.ps1) > SHA256SUMS
           (cd cf && sha256sum cloudflared-*) >> SHA256SUMS
           mv SHA256SUMS dist/SHA256SUMS
           umask 077
-          printf '%s\n' "$RELEASE_SIGNING_KEY" > "$RUNNER_TEMP/release_key"
+          printf '%s\n' "$RELEASE_SIGNING_KEY" | tr -d '\r' > "$RUNNER_TEMP/release_key"
           ssh-keygen -q -Y sign -f "$RUNNER_TEMP/release_key" -n file dist/SHA256SUMS
           rm -f "$RUNNER_TEMP/release_key"
-          printf 'glassmark-release %s\n' "$RELEASE_SIGNING_PUBKEY" > "$RUNNER_TEMP/allowed_signers"
+          printf 'glassmark-release %s\n' "$PUBKEY" > "$RUNNER_TEMP/allowed_signers"
           ssh-keygen -Y verify -f "$RUNNER_TEMP/allowed_signers" -I glassmark-release -n file -s dist/SHA256SUMS.sig < dist/SHA256SUMS
           cat dist/SHA256SUMS
 
