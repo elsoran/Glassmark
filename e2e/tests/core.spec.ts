@@ -122,9 +122,8 @@ test("reopen sends the item back with a note", async () => {
   const waiting = agent.wait(20);
   await card.getByRole("button", { name: "Reopen" }).click();
   const w = await waiting;
-  expect(w.items.map((i) => i.id)).toContain(id);
-  const idx = (await agent.index()).text;
-  expect(idx).toContain(`${id} · comment · / · Make the title bigger (reopened)`);
+  expect([...w.items.map((i) => i.id), ...w.replies.map((r) => r.id)]).toContain(id);
+  await expect.poll(async () => (await agent.index()).text).toContain(`${id} · comment · / · Make the title bigger (reopened)`);
   expect((await agent.get(`items/${id}`)).text).toContain("reviewer: Still too small on mobile");
 });
 

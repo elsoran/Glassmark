@@ -396,9 +396,12 @@ async function handle(msg: Request, sender: chrome.runtime.MessageSender): Promi
       return setStatus(msg.id, "accepted");
     case "reopen": {
       active = true;
-      const r = await setStatus(msg.id, "reopened");
-      if (!r.error && msg.note?.trim()) return reply(msg.id, msg.note.trim());
-      return r;
+      // Note first, so an agent woken by the status change already sees it.
+      if (msg.note?.trim()) {
+        const n = await reply(msg.id, msg.note.trim());
+        if ((n as { error?: string }).error) return n;
+      }
+      return setStatus(msg.id, "reopened");
     }
     case "activity":
       active = true;
