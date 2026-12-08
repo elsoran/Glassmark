@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -55,7 +56,35 @@ func main() {
 	}
 	fmt.Printf("url printed after %s\n", time.Since(t0).Round(time.Millisecond))
 
-	// DNS for the new hostname can take a moment; poll until reachable.
+	// DNS for the new hostname can take a moment. Probing through the system
+	// resolver too early caches NXDOMAIN on macOS, so probe via a direct
+	// resolver first and only then use the system resolver.
+	host := strings.TrimPrefix(pub, "https://")
+	direct := &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "udp", "1.1.1.1:53")
+	}}
+	var ips []string
+	for i := 0; i < 60; i++ {
+		if ips, err = direct.LookupHost(context.Background(), host); err == nil && len(ips) > 0 {
+			break
+		}
+		time.Sleep(time.Second)
+	}
+	fmt.Printf("direct DNS after %s: %v %v\n", time.Since(t0).Round(time.Millisecond), ips, err)
+	pinned := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, net.JoinHostPort(ips[0], "443"))
+	}}}
+	for i := 0; i < 30; i++ {
+		resp, err := pinned.Get(pub + "/s/test/")
+		if err == nil {
+			resp.Body.Close()
+			if resp.StatusCode == 200 {
+				break
+			}
+		}
+		time.Sleep(time.Second)
+	}
+	fmt.Printf("pinned probe ok after %s\n", time.Since(t0).Round(time.Millisecond))
 	var body string
 	for i := 0; i < 60; i++ {
 		resp, err := http.Get(pub + "/s/test/")
