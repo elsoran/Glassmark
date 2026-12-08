@@ -1,0 +1,84 @@
+# Glassmark app installer for Windows.
+#   irm https://github.com/elsoran/glassmark/releases/latest/download/install.ps1 | iex
+# Downloads the bridge and a pinned cloudflared, verifies both against the
+# signed checksum file, installs them in %LOCALAPPDATA%\Glassmark and registers
+# the native messaging host for every installed Chromium browser.
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+
+$Repo = if ($env:GLASSMARK_REPO) { $env:GLASSMARK_REPO } else { 'elsoran/glassmark' }
+$Base = if ($env:GLASSMARK_RELEASE_BASE) { $env:GLASSMARK_RELEASE_BASE } else { "https://github.com/$Repo/releases/latest/download" }
+$ExtensionId = if ($env:GLASSMARK_EXTENSION_ID) { $env:GLASSMARK_EXTENSION_ID } else { 'aflgfjllgfpgcapimgbblemfebaifbfj' }
+$StoreUrl = "https://chromewebstore.google.com/detail/$ExtensionId"
+$Home_ = if ($env:GLASSMARK_HOME) { $env:GLASSMARK_HOME } else { Join-Path $env:LOCALAPPDATA 'Glassmark' }
+$Signer = 'glassmark-release'
+$PubKey = '__RELEASE_PUBKEY__'
+
+function Fail($msg) { Write-Host "glassmark install: $msg" -ForegroundColor Red; exit 1 }
+
+$arch = switch ($env:PROCESSOR_ARCHITECTURE) { 'AMD64' { 'amd64' } 'ARM64' { 'arm64' } default { Fail "unsupported CPU $env:PROCESSOR_ARCHITECTURE" } }
+$tmp = Join-Path ([IO.Path]::GetTempPath()) ("glassmark-" + [Guid]::NewGuid())
+New-Item -ItemType Directory -Path $tmp | Out-Null
+
+function Fetch($url, $out) {
+  try { Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $out } catch { Fail "download failed: $url" }
+}
+
+try {
+  Write-Host "Downloading Glassmark for windows/$arch..."
+  Fetch "$Base/SHA256SUMS" "$tmp\SHA256SUMS"
+  Fetch "$Base/SHA256SUMS.sig" "$tmp\SHA256SUMS.sig"
+  Fetch "$Base/cloudflared-version" "$tmp\cloudflared-version"
+
+  if ($env:GLASSMARK_SKIP_SIGNATURE -eq '1') {
+    Write-Host 'warning: signature check skipped (GLASSMARK_SKIP_SIGNATURE=1)'
+  } else {
+    $sshKeygen = Get-Command ssh-keygen -ErrorAction SilentlyContinue
+    if (-not $sshKeygen) { Fail 'ssh-keygen (OpenSSH client) is required to verify the release signature' }
+    Set-Content -Path "$tmp\allowed_signers" -Value "$Signer $PubKey" -Encoding ascii
+    $p = Start-Process -FilePath $sshKeygen.Source -ArgumentList @('-Y','verify','-f',"`"$tmp\allowed_signers`"",'-I',$Signer,'-n','file','-s',"`"$tmp\SHA256SUMS.sig`"") `
+      -RedirectStandardInput "$tmp\SHA256SUMS" -RedirectStandardOutput "$tmp\verify.out" -RedirectStandardError "$tmp\verify.err" -NoNewWindow -Wait -PassThru
+    if ($p.ExitCode -ne 0) { Fail 'release signature check failed' }
+  }
+
+  $sums = @{}
+  foreach ($line in Get-Content "$tmp\SHA256SUMS") {
+    $parts = $line -split '\s+', 2
+    if ($parts.Count -eq 2) { $sums[$parts[1].TrimStart('*')] = $parts[0].ToLower() }
+  }
+  function Verify($name, $file) {
+    if (-not $sums.ContainsKey($name)) { Fail "no checksum for $name" }
+    $got = (Get-FileHash -Algorithm SHA256 -Path $file).Hash.ToLower()
+    if ($got -ne $sums[$name]) { Fail "checksum mismatch for $name" }
+  }
+
+  $bin = "glassmark_windows_$arch.exe"
+  Fetch "$Base/$bin" "$tmp\glassmark.exe"
+  Verify $bin "$tmp\glassmark.exe"
+
+  $cfver = (Get-Content "$tmp\cloudflared-version" -Raw).Trim()
+  $cfasset = "cloudflared-windows-$arch.exe"
+  $cfBase = if ($env:GLASSMARK_CLOUDFLARED_BASE) { $env:GLASSMARK_CLOUDFLARED_BASE } else { "https://github.com/cloudflare/cloudflared/releases/download/$cfver" }
+  Fetch "$cfBase/$cfasset" "$tmp\cloudflared.exe"
+  Verify $cfasset "$tmp\cloudflared.exe"
+
+  New-Item -ItemType Directory -Force -Path $Home_ | Out-Null
+  Move-Item -Force "$tmp\glassmark.exe" (Join-Path $Home_ 'glassmark.exe')
+  Move-Item -Force "$tmp\cloudflared.exe" (Join-Path $Home_ 'cloudflared.exe')
+  Write-Host "Installed to $Home_"
+
+  & (Join-Path $Home_ 'glassmark.exe') install --extension-id $ExtensionId
+  switch ($LASTEXITCODE) {
+    0 { Write-Host 'Glassmark is ready. Open the extension to start a review session.' }
+    4 {
+      Write-Host 'Install the Glassmark extension to finish setup.'
+      if ($env:GLASSMARK_NO_OPEN -ne '1') { Start-Process $StoreUrl }
+      Write-Host $StoreUrl
+    }
+    3 { Fail 'no supported browser found (Chrome, Edge, Brave, Chromium, Vivaldi)' }
+    default { Fail "registering with the browser failed (run $Home_\glassmark.exe doctor)" }
+  }
+  Write-Host "Command line: $Home_\glassmark.exe status | doctor | quit | uninstall"
+} finally {
+  Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+}
