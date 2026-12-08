@@ -81,8 +81,7 @@ Popover: `Enter` save, `Shift+Enter` newline, `Esc` cancel. Optional chip: bug /
 
 ### 5.3 Viewport
 Toolbar shows current `width × height · dpr`. Keys: `1`–`6` presets (375, 430, 768, 1024, 1280, 1440; editable), `0` restore, `[`/`]` ±10px, `{`/`}` ±100px, `O` swap width/height, `W` exact width input. A drag handle on the viewport's right edge resizes live.
-- Widths the window can reach: `chrome.windows.update` with width = target inner width + (outer − inner) offset.
-- Narrower widths, or "Exact device" (sets DPR, touch, mobile): `chrome.debugger` + `Emulation.setDeviceMetricsOverride` (`debugger` is an optional permission requested on first use). Detach on `0` or when back in window range.
+- Every width is rendered inside the tab with `chrome.debugger` + `Emulation.setDeviceMetricsOverride` (`debugger` is an optional permission requested on first use). The browser window is never resized. A width wider than the tab is scaled down to fit. "Exact device" also sets DPR, touch and mobile. Detach on `0`.
 
 ### 5.4 Sending, side panel, and threads
 - Saved items are drafts. `S` sends all drafts. The **side panel** (`L`) has a **Batch / Live** toggle at the top (Live sends each item on save) and below it the list of **all marks for the current site**, filterable: Open, Needs answer, Resolved, All. Clicking an item scrolls to its pin.

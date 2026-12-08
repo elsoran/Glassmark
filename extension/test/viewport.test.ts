@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deviceDpr, target } from "../src/background/viewport";
+import { deviceDpr, fit, target } from "../src/background/viewport";
 
 const presets = [375, 430, 768, 1024, 1280, 1440];
 const cur = { width: 1280, height: 800 };
@@ -23,5 +23,12 @@ describe("viewport targets", () => {
   it("uses phone and tablet pixel ratios", () => {
     expect(deviceDpr(390)).toBe(3);
     expect(deviceDpr(820)).toBe(2);
+  });
+  it("fits wide widths into the tab by scaling", () => {
+    const real = { width: 1000, height: 700 };
+    expect(fit({ width: 375, height: 700, device: false }, real, false)).toEqual({ width: 375, height: 700, mobile: false, dpr: 0, scale: 1 });
+    expect(fit({ width: 1440, height: 700, device: false }, real, false)).toEqual({ width: 1440, height: 1008, mobile: false, dpr: 0, scale: 1000 / 1440 });
+    expect(fit({ width: 390, height: 700, device: true }, real, false)).toMatchObject({ mobile: true, dpr: 3, scale: 1 });
+    expect(fit({ width: 700, height: 1000, device: false }, real, true)).toMatchObject({ width: 700, height: 1000 });
   });
 });

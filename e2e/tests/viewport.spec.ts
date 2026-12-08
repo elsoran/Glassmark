@@ -61,29 +61,22 @@ test("presets below 500px emulate; steps, exact device, and restore", async () =
   expect(await page.evaluate(() => (window as unknown as { pageKeys: string[] }).pageKeys)).toEqual([]);
 });
 
-test("widths the window can reach resize the window", async () => {
-  // Under Xvfb without a window manager innerWidth doesn't follow window resizes (spike 3).
-  test.skip(process.platform === "linux" && !process.env.E2E_WINDOW_SIZING, "window sizing is checked on macOS and Windows");
+test("wide widths render inside the tab without resizing the window", async () => {
   const page = await openSite(env);
   await arm(env, page);
   await waitForLink(env);
   const label = overlay(page).locator("[data-viewport-label]");
+  const windowSize = () => env.sw.evaluate(async () => (await chrome.windows.getAll()).map((w) => [w.width, w.height, w.left, w.top, w.state]));
+  const before = await windowSize();
+  const start = await inner(page);
+  // 1440 is wider than the test window: emulated and scaled down to fit.
+  await page.keyboard.press("6");
+  await expect.poll(async () => (await inner(page)).w).toBe(1440);
+  await expect(label).toContainText("emulated");
   await page.keyboard.press("3");
   await expect.poll(async () => (await inner(page)).w).toBe(768);
-  await expect(label).not.toContainText("emulated");
-  await page.keyboard.press("1");
-  await expect.poll(async () => (await inner(page)).w).toBe(375);
-  // Back to a window width from emulation (kept under 1024 px: Windows runners have a 1024×768 screen).
-  await page.keyboard.press("w");
-  const dlg = overlay(page).getByRole("dialog", { name: "Exact width" });
-  await dlg.locator("input[type=number]").fill("640");
-  try {
-    await dlg.locator("input[type=number]").press("Enter");
-    await expect.poll(async () => (await inner(page)).w, { timeout: 10_000 }).toBe(640);
-  } catch (e) {
-    const win = await env.sw.evaluate(async () => (await chrome.windows.getAll()).map((w) => [w.width, w.height, w.left, w.top, w.state]));
-    const toast = await overlay(page).locator(".toast").textContent({ timeout: 1000 }).catch(() => "");
-    throw new Error(`${(e as Error).message}\nwindows ${JSON.stringify(win)} toast ${toast}`);
-  }
+  expect(await windowSize()).toEqual(before);
+  await page.keyboard.press("0");
+  await expect.poll(async () => (await inner(page)).w).toBe(start.w);
   await expect(label).not.toContainText("emulated");
 });
