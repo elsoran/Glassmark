@@ -2,7 +2,7 @@
 // badges, notifications and clipboard. The open native port keeps it alive.
 import { Bridge, type PortLike } from "./bridge";
 import { capture, type CaptureRequest } from "./capture";
-import { viewportOp } from "./viewport";
+import { setOnDetached, stateOf, stopEmulation, viewportOp, type ViewportOp } from "./viewport";
 import type { Item } from "../shared/item";
 import type { Broadcast, Request, Snapshot, AppStatus } from "../shared/messages";
 import type { SessionState } from "../shared/protocol";
@@ -145,7 +145,34 @@ async function arm(tab: chrome.tabs.Tab): Promise<void> {
   startSession();
 }
 
+// ---------- viewport ----------
+
+let pendingViewport: { tabId: number; op: ViewportOp } | null = null;
+
+/** The debugger permission needs a click on an extension page: open a small window for it. */
+async function askForDebugger(tabId: number, op: ViewportOp): Promise<void> {
+  pendingViewport = { tabId, op };
+  await chrome.windows.create({ url: chrome.runtime.getURL("permit/index.html"), type: "popup", width: 440, height: 260 });
+}
+
+async function permitDone(granted: boolean): Promise<object> {
+  const p = pendingViewport;
+  pendingViewport = null;
+  if (!granted || !p) return {};
+  const tab = await chrome.tabs.get(p.tabId).catch(() => undefined);
+  if (!tab) return {};
+  await chrome.tabs.update(p.tabId, { active: true });
+  const state = await viewportOp(tab, p.op, settings.presets);
+  chrome.tabs.sendMessage(p.tabId, { t: "viewport", state } satisfies Broadcast).catch(() => {});
+  return {};
+}
+
+setOnDetached((tabId) => {
+  chrome.tabs.sendMessage(tabId, { t: "viewport", state: stateOf(tabId) } satisfies Broadcast).catch(() => {});
+});
+
 async function disarm(tabId: number): Promise<void> {
+  stopEmulation(tabId);
   chrome.tabs.sendMessage(tabId, { t: "disarm" } satisfies Broadcast).catch(() => {});
   armed.delete(tabId);
   await persistArmed();
@@ -403,8 +430,15 @@ async function handle(msg: Request, sender: chrome.runtime.MessageSender): Promi
       return capture(sender.tab, msg.req as CaptureRequest);
     case "zoom":
       return sender.tab?.id !== undefined ? chrome.tabs.getZoom(sender.tab.id) : 1;
-    case "viewport":
-      return viewportOp(sender.tab, msg.op);
+    case "viewport": {
+      const r = await viewportOp(sender.tab, msg.op, settings.presets);
+      if (r.needsPermission && sender.tab?.id !== undefined) askForDebugger(sender.tab.id, msg.op);
+      return r;
+    }
+    case "viewportState":
+      return stateOf(sender.tab?.id);
+    case "permitDone":
+      return permitDone(msg.granted);
     case "toast":
       broadcast({ t: "toast", text: msg.text });
       return {};

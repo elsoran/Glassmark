@@ -5,7 +5,7 @@ import { legibleAlpha, pageColorAt, parseColor } from "../ui/contrast";
 import { buildKeyMap, resolveKey, type Action } from "../shared/keys";
 import type { Broadcast, Snapshot } from "../shared/messages";
 import type { Item } from "../shared/item";
-import { App, sendAll, upsert } from "./app";
+import { App, sendAll, upsert, viewport } from "./app";
 import { elementAt } from "./context";
 import { overlayCSS } from "./overlay.css";
 import { rpc } from "./rpc";
@@ -62,6 +62,7 @@ class Overlay {
     this.store.subscribe(() => this.sync());
     listenForErrors();
     rpc<number>({ t: "zoom" }).then((z) => setZoom(z));
+    rpc<{ emulated: boolean; mobile: boolean }>({ t: "viewportState" }).then((vp) => vp && this.store.set({ vp }));
     rpc<Snapshot>({ t: "snapshot" }).then((s) => s && this.apply(s));
     rpc<Item[]>({ t: "items", site: location.origin }).then((items) => items && this.store.set({ items }));
   }
@@ -216,6 +217,9 @@ class Overlay {
         case "disarm":
           this.destroy();
           break;
+        case "viewport":
+          this.store.set({ vp: { emulated: msg.state.emulated, mobile: msg.state.mobile } });
+          break;
       }
     };
     chrome.runtime.onMessage.addListener(onMsg);
@@ -303,8 +307,11 @@ class Overlay {
         this.store.set({ passNext: true });
         this.toast("Next key goes to the page");
         break;
+      case "exactWidth":
+        this.store.set({ widthInput: true, draft: null, openItem: null });
+        break;
       default:
-        rpc({ t: "viewport", op: action });
+        viewport(this.store, { kind: action, inner: { width: innerWidth, height: innerHeight } });
     }
   }
 

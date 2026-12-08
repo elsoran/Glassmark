@@ -35,6 +35,7 @@ await build({
         sidepanel: path.join(src, "sidepanel/index.html"),
         welcome: path.join(src, "welcome/index.html"),
         offscreen: path.join(src, "offscreen/index.html"),
+        permit: path.join(src, "permit/index.html"),
         background: path.join(src, "background/index.ts"),
       },
       output: {
@@ -89,5 +90,10 @@ const manifest = {
 // E2E builds may inject without a user gesture (tests can't click the toolbar).
 // <all_urls> stands in for the activeTab grant a toolbar click gives (captureVisibleTab needs one of the two).
 if (e2e) manifest.host_permissions = ["<all_urls>"];
+// Likewise the debugger permission, which normally needs a click on the permit page.
+if (e2e) {
+  manifest.permissions.push("debugger");
+  manifest.optional_permissions = [];
+}
 fs.writeFileSync(path.join(out, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
 console.log(`built ${e2e ? "e2e" : dev ? "dev" : "release"} extension → ${path.relative(process.cwd(), out)}`);

@@ -2,6 +2,7 @@
 import type { Item, Rect } from "./item";
 import type { SessionState } from "./protocol";
 import type { Settings } from "./settings";
+import type { ViewportOp, ViewportState } from "../background/viewport";
 
 export type AppStatus = "unknown" | "connecting" | "ready" | "missing" | "error";
 
@@ -31,7 +32,9 @@ export type Request =
   | { t: "armTab"; tabId: number }
   | { t: "capture"; req: { rect: Rect; viewportWidth: number; redact: Rect[] } }
   | { t: "zoom" }
-  | { t: "viewport"; op: unknown }
+  | { t: "viewport"; op: ViewportOp }
+  | { t: "viewportState" }
+  | { t: "permitDone"; granted: boolean }
   | { t: "toast"; text: string }
   | { t: "focusItem"; tabId: number; id: string }
   | { t: "copyPrompt" }
@@ -45,4 +48,5 @@ export type Broadcast =
   | { t: "toast"; text: string }
   | { t: "disarm" }
   | { t: "focusItem"; id: string }
-  | { t: "command"; command: "send" };
+  | { t: "command"; command: "send" }
+  | { t: "viewport"; state: ViewportState };

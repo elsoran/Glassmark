@@ -73,6 +73,14 @@ export const overlayCSS = /* css */ `
 .help dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; }
 .help dt { font-weight: 600; } .help dd { margin: 0; }
 
+.vp-handle {
+  position: fixed; top: 0; bottom: 0; width: 7px; pointer-events: auto; cursor: ew-resize;
+  background: linear-gradient(to right, transparent 2px, var(--accent-25) 2px 5px, transparent 5px);
+  opacity: 0; transition: opacity var(--dur) var(--ease);
+}
+.vp-handle:hover, .vp-handle:active { opacity: 1; }
+.width-input { left: 50%; bottom: 70px; transform: translateX(-50%); width: 260px; }
+.width-input input[type=number] { width: 100px; }
 .hover-box.extra { border-style: dashed; }
 .draw-live, .drawing { position: fixed; inset: 0; pointer-events: none; overflow: visible; }
 .draw-live.active { pointer-events: auto; cursor: crosshair; touch-action: none; }

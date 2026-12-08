@@ -9,6 +9,7 @@ import { rpc } from "./rpc";
 import { screenshotsOn } from "../shared/settings";
 import { type Draft, type Mode, type Store, useStore } from "./store";
 import { DrawLayer, PickLayer, SavedDrawings, TextLayer } from "./modes";
+import type { ViewportOp, ViewportState } from "../background/viewport";
 
 const MODES: { mode: Mode; label: string; key: string }[] = [
   { mode: "mouse", label: "Mouse", key: "M" },
@@ -103,6 +104,8 @@ export function App({ store }: { store: Store }) {
       {s.mode === "pick" && <PickLayer store={store} />}
       {s.mode === "draw" && <DrawLayer store={store} />}
       <TextLayer store={store} />
+      <ResizeHandle store={store} />
+      {s.widthInput && <WidthInput store={store} />}
       {s.draft && <Composer store={store} />}
       {s.openItem && <ItemCard store={store} id={s.openItem} />}
       <Toolbar store={store} />
@@ -227,7 +230,7 @@ export async function saveDraft(store: Store, d: Draft, comment: string, extraSh
     site: location.origin,
     url: location.href,
     title: document.title.slice(0, 200),
-    viewport: currentViewport(),
+    viewport: currentViewport(store.state.vp.emulated, store.state.vp.mobile),
     targets: [el, ...(d.extra ?? [])].map(elementContext),
     anchor: {
       selector: selectorFor(el),
@@ -392,6 +395,7 @@ function Toolbar({ store }: { store: Store }) {
       <span class="sep" />
       <span class="label" data-viewport-label>
         {Math.round(innerWidth)} × {Math.round(innerHeight)} · {Math.round(devicePixelRatio * 100) / 100}
+        {s.vp.emulated ? (s.vp.mobile ? " · device" : " · emulated") : ""}
       </span>
       {(live || local) && (
         <span class="live" title={live ? "A public link is open for this session" : "Local-only link"}>
@@ -409,6 +413,96 @@ function Toolbar({ store }: { store: Store }) {
       <button class="btn" title="Keys (?)" onClick={() => store.set((st) => ({ help: !st.help }))}>
         ?
       </button>
+    </div>
+  );
+}
+
+/** Run a viewport op in the service worker and keep the overlay's state in step. */
+export async function viewport(store: Store, op: ViewportOp): Promise<void> {
+  const r = await rpc<ViewportState & { error?: string; needsPermission?: boolean }>({ t: "viewport", op });
+  if (!r) return;
+  store.set({ vp: { emulated: r.emulated, mobile: r.mobile } });
+  if (r.error) store.toast(`Viewport: ${r.error}`);
+  else if (r.needsPermission) store.toast("Allow narrow widths in the window that opened");
+}
+
+/** Drag the viewport's right edge to resize it live. */
+function ResizeHandle({ store }: { store: Store }) {
+  const drag = useRef<{ busy: boolean; next: number | null } | null>(null);
+  const push = async () => {
+    const d = drag.current;
+    if (!d || d.busy || d.next === null) return;
+    const width = d.next;
+    d.next = null;
+    d.busy = true;
+    await viewport(store, { kind: "drag", width, inner: { width: innerWidth, height: innerHeight } });
+    d.busy = false;
+    push();
+  };
+  return (
+    <div
+      class="vp-handle markup"
+      title="Drag to resize the viewport"
+      style={{ left: `${innerWidth - 7}px` }}
+      onPointerDown={(e) => {
+        e.preventDefault();
+        (e.currentTarget as Element).setPointerCapture(e.pointerId);
+        drag.current = { busy: false, next: null };
+      }}
+      onPointerMove={(e) => {
+        if (!drag.current) return;
+        drag.current.next = Math.round(e.clientX + 4);
+        push();
+      }}
+      onPointerUp={() => {
+        drag.current = null;
+      }}
+    />
+  );
+}
+
+function WidthInput({ store }: { store: Store }) {
+  const ref = useRef<HTMLInputElement>(null);
+  const [device, setDevice] = useState(store.state.vp.mobile);
+  useLayoutEffect(() => {
+    // Set once: a value prop would reset the field on every re-render.
+    if (ref.current) ref.current.value = String(Math.round(innerWidth));
+    ref.current?.focus();
+    ref.current?.select();
+  }, []);
+  const apply = () => {
+    const width = Number(ref.current?.value);
+    if (!Number.isFinite(width) || width <= 0) return;
+    store.set({ widthInput: false });
+    viewport(store, { kind: "set", width, device, inner: { width: innerWidth, height: innerHeight } });
+  };
+  return (
+    <div class="popover glass width-input" role="dialog" aria-label="Exact width">
+      <div class="row">
+        <input
+          ref={ref}
+          class="field"
+          type="number"
+          min={200}
+          max={4000}
+          data-glassmark-field
+          aria-label="Width in CSS pixels"
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              apply();
+            } else if (e.key === "Escape") {
+              e.preventDefault();
+              store.set({ widthInput: false });
+            }
+          }}
+        />
+        <span class="meta">px</span>
+      </div>
+      <label class="row meta">
+        <input type="checkbox" checked={device} onChange={(e) => setDevice((e.target as HTMLInputElement).checked)} />
+        Exact device (pixel ratio, touch, mobile layout)
+      </label>
     </div>
   );
 }
