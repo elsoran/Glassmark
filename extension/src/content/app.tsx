@@ -6,6 +6,7 @@ import { ulid } from "../shared/ulid";
 import { elementAt, elementContext, resolveSelector, selectorFor } from "./context";
 import { collectEvidence, currentViewport } from "./evidence";
 import { rpc } from "./rpc";
+import { screenshotsOn } from "../shared/settings";
 import { type Mode, type Store, useStore } from "./store";
 
 const MODES: { mode: Mode; label: string; key: string }[] = [
@@ -155,7 +156,7 @@ function Composer({ store }: { store: Store }) {
   useLayoutEffect(() => ref.current?.focus(), []);
   const pos = clampBox(d.x, d.y, 320, 170);
 
-  const save = async () => {
+  const doSave = async () => {
     const comment = (ref.current?.value ?? "").trim();
     if (!comment || busy) return;
     setBusy(true);
@@ -184,7 +185,14 @@ function Composer({ store }: { store: Store }) {
       createdAt: now(),
       updatedAt: now(),
     };
-    const ev = await collectEvidence(item, { x: d.x, y: d.y }, el);
+    const settings = store.state.snapshot.settings;
+    const ev = await collectEvidence(item, {
+      host: store.host,
+      screenshots: screenshotsOn(settings, location.origin),
+      selectors: settings.redactSelectors,
+      point: { x: d.x, y: d.y },
+      target: el,
+    });
     const res = await rpc<{ item?: Item; error?: string }>({ t: "save", item: { ...item, errors: ev.errors }, screenshots: ev.screenshots });
     setBusy(false);
     if (res?.error) {
@@ -193,6 +201,7 @@ function Composer({ store }: { store: Store }) {
     }
     store.set((st) => ({ draft: null, items: upsert(st.items, res.item!) }));
   };
+  const save = () => store.track(doSave());
 
   const onKey = (e: TargetedKeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {
@@ -385,6 +394,7 @@ function Toolbar({ store }: { store: Store }) {
 }
 
 export async function sendAll(store: Store): Promise<void> {
+  await Promise.allSettled([...store.saving]);
   const r = await rpc<{ sent: number; error?: string }>({ t: "send" });
   store.set({ toast: r?.error ?? (r?.sent ? `Sent ${r.sent} item${r.sent === 1 ? "" : "s"}` : "No drafts to send") });
 }

@@ -24,3 +24,6 @@ Choices made where the spec is silent, and why. Newest last.
 
 ## Extension
 - **Narrow widths:** Chrome won't size a window below 500 px inner width on any OS (spike 3). Widths ≥ 500 use `chrome.windows.update`; narrower ones use `Emulation.setDeviceMetricsOverride` with `mobile: false`, so the page lays out at exactly that width. "Exact device" sets `mobile: true`, DPR and touch, where pages without a viewport meta tag lay out at 980 px as on a phone.
+- **Screenshot permission:** `captureVisibleTab` needs `activeTab` or `<all_urls>`; a host permission for the origin is not enough (verified in Chrome 158). Arming with the toolbar button or shortcut grants `activeTab` until the tab navigates. When capture isn't allowed or the tab isn't in front, the item is saved without a screenshot. E2E builds use `<all_urls>` in place of the toolbar click.
+- **Comment crop near an edge:** the 600×400 box is trimmed at the viewport edge, not shifted.
+- **Send waits for saves in flight**, so pressing S right after Enter sends the new item too.

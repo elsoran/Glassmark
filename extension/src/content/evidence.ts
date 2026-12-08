@@ -1,23 +1,158 @@
-// Screenshots and errors attached to new items (spec 6.1, 6.3) — step 4.
-import type { CapturedError, Item, Viewport } from "../shared/item";
+// Screenshots and errors attached to new items (spec 6.1, 6.3).
+import type { CapturedError, Item, Rect, Viewport } from "../shared/item";
+import { rpc } from "./rpc";
+
+export interface Shot {
+  role: "crop" | "before" | "after";
+  dataUrl: string;
+  width: number;
+  height: number;
+}
 
 export interface Evidence {
-  screenshots: { role: "crop" | "before" | "after"; dataUrl: string; width: number; height: number }[];
+  screenshots: Shot[];
   errors: CapturedError[];
 }
 
-export function currentViewport(): Viewport {
+// ---------- errors from the MAIN-world collector ----------
+
+const errors: CapturedError[] = [];
+let listening = false;
+
+export function listenForErrors(): void {
+  if (listening) return;
+  listening = true;
+  addEventListener("message", (e) => {
+    if (e.source !== window) return;
+    const d = e.data as { __glassmark?: string; entry?: CapturedError; entries?: CapturedError[] };
+    if (d?.__glassmark === "error" && d.entry) add([d.entry]);
+    if (d?.__glassmark === "errors" && d.entries) add(d.entries);
+  });
+  window.postMessage({ __glassmark: "errors?" }, "*");
+}
+
+function valid(e: CapturedError): boolean {
+  return !!e && ["console", "exception", "rejection", "request"].includes(e.type) && typeof e.message === "string" && typeof e.at === "string";
+}
+
+function add(list: CapturedError[]): void {
+  for (const e of list) {
+    if (!valid(e)) continue;
+    if (errors.some((x) => x.at === e.at && x.message === e.message)) continue;
+    errors.push({ type: e.type, message: e.message.slice(0, 500), source: e.source?.slice(0, 200), status: typeof e.status === "number" ? e.status : undefined, at: e.at });
+  }
+  errors.sort((a, b) => (a.at < b.at ? -1 : 1));
+  while (errors.length > 50) errors.shift();
+}
+
+/** Errors from the 60 seconds before `at`. */
+export function recentErrors(at = Date.now()): CapturedError[] {
+  return errors.filter((e) => {
+    const t = Date.parse(e.at);
+    return t <= at && at - t <= 60_000;
+  });
+}
+
+// ---------- screenshots ----------
+
+let viewportZoom = 1;
+export function setZoom(z: number): void {
+  viewportZoom = z || 1;
+}
+
+export function currentViewport(emulated = false, mobile = false): Viewport {
   return {
     width: innerWidth,
     height: innerHeight,
     dpr: devicePixelRatio,
-    zoom: 1,
-    emulated: false,
-    mobile: false,
+    zoom: viewportZoom,
+    emulated,
+    mobile,
     colorScheme: matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light",
   };
 }
 
-export async function collectEvidence(_item: Item, _point: { x: number; y: number } | null, _el: Element | null): Promise<Evidence> {
-  return { screenshots: [], errors: [] };
+const PAD = 24;
+
+/** Crop for a target box (+24px), or 600×400 around a point; viewport coords, clamped. */
+export function cropRect(target: DOMRect | Rect | null, point: { x: number; y: number } | null, vw = innerWidth, vh = innerHeight): Rect {
+  let r: Rect;
+  if (target) {
+    const t = "left" in target ? { x: target.left, y: target.top, width: target.width, height: target.height } : target;
+    r = { x: t.x - PAD, y: t.y - PAD, width: t.width + 2 * PAD, height: t.height + 2 * PAD };
+  } else {
+    const p = point ?? { x: vw / 2, y: vh / 2 };
+    r = { x: p.x - 300, y: p.y - 200, width: 600, height: 400 };
+  }
+  const x = Math.max(0, r.x);
+  const y = Math.max(0, r.y);
+  return { x, y, width: Math.max(1, Math.min(vw, r.x + r.width) - x), height: Math.max(1, Math.min(vh, r.y + r.height) - y) };
+}
+
+/** Regions to pixelate: password inputs and configured selectors, plus extra (blur boxes). */
+export function redactions(selectors: string[], extra: Rect[] = []): Rect[] {
+  const out = [...extra];
+  const sel = ["input[type=password]", ...selectors].join(",");
+  let els: Element[];
+  try {
+    els = Array.from(document.querySelectorAll(sel));
+  } catch {
+    els = Array.from(document.querySelectorAll("input[type=password]"));
+  }
+  for (const el of els) {
+    const r = el.getBoundingClientRect();
+    if (r.width && r.height && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth) {
+      out.push({ x: r.left - 2, y: r.top - 2, width: r.width + 4, height: r.height + 4 });
+    }
+  }
+  return out;
+}
+
+const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
+
+/**
+ * Capture the visible tab and crop. Glassmark UI is hidden during capture,
+ * except an element passed in `keep` (draw strokes being captured).
+ */
+export async function screenshot(host: HTMLElement, rect: Rect, opts: { redact?: Rect[]; selectors?: string[]; keep?: HTMLElement | null } = {}): Promise<Omit<Shot, "role"> | null> {
+  const prevHost = host.style.visibility;
+  const prevKeep = opts.keep?.style.visibility;
+  host.style.visibility = "hidden";
+  if (opts.keep) opts.keep.style.visibility = "visible";
+  try {
+    await frame();
+    await frame();
+    const r = await rpc<{ dataUrl?: string; width?: number; height?: number; error?: string }>({
+      t: "capture",
+      req: { rect, viewportWidth: innerWidth, redact: redactions(opts.selectors ?? [], opts.redact) },
+    });
+    if (!r?.dataUrl) {
+      if (__DEV__) console.warn("glassmark: screenshot skipped:", r?.error);
+      return null;
+    }
+    return { dataUrl: r.dataUrl, width: r.width!, height: r.height! };
+  } finally {
+    host.style.visibility = prevHost;
+    if (opts.keep) opts.keep.style.visibility = prevKeep ?? "";
+  }
+}
+
+export interface EvidenceOptions {
+  host: HTMLElement;
+  screenshots: boolean;
+  selectors: string[];
+  point: { x: number; y: number } | null;
+  target: Element | null;
+  redact?: Rect[];
+  keep?: HTMLElement | null;
+  createdAt?: number;
+}
+
+export async function collectEvidence(item: Item, o: EvidenceOptions): Promise<Evidence> {
+  const out: Evidence = { screenshots: [], errors: recentErrors(o.createdAt ?? Date.now()) };
+  if (!o.screenshots) return out;
+  const box = item.kind === "comment" ? null : o.target?.getBoundingClientRect() ?? null;
+  const shot = await screenshot(o.host, cropRect(box, o.point), { redact: o.redact, selectors: o.selectors, keep: o.keep });
+  if (shot) out.screenshots.push({ role: "crop", ...shot });
+  return out;
 }

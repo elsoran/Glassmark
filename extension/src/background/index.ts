@@ -1,7 +1,7 @@
 // Service worker: owns the bridge connection, the item cache, arming, commands,
 // badges, notifications and clipboard. The open native port keeps it alive.
 import { Bridge, type PortLike } from "./bridge";
-import { capture } from "./capture";
+import { capture, type CaptureRequest } from "./capture";
 import { viewportOp } from "./viewport";
 import type { Item } from "../shared/item";
 import type { Broadcast, Request, Snapshot, AppStatus } from "../shared/messages";
@@ -400,7 +400,9 @@ async function handle(msg: Request, sender: chrome.runtime.MessageSender): Promi
     case "copyPrompt":
       return { ok: bridge.session?.prompt ? await copyText(bridge.session.prompt) : false };
     case "capture":
-      return capture(sender.tab, msg.rect, msg.dpr);
+      return capture(sender.tab, msg.req as CaptureRequest);
+    case "zoom":
+      return sender.tab?.id !== undefined ? chrome.tabs.getZoom(sender.tab.id) : 1;
     case "viewport":
       return viewportOp(sender.tab, msg.op);
     case "toast":
@@ -421,7 +423,6 @@ chrome.runtime.onConnect.addListener((port) => {
 
 // Test seam for e2e builds only (Playwright can't click the toolbar or press
 // browser-level shortcuts). Compiled out of release builds.
-declare const __E2E__: boolean;
 if (__E2E__) {
   (self as unknown as { glassmarkTest: unknown }).glassmarkTest = {
     toggleArm: async (tabId: number) => toggleArm(await chrome.tabs.get(tabId)),

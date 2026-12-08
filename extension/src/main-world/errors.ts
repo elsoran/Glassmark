@@ -1,2 +1,102 @@
-// MAIN-world error collector (spec 6.3) — completed in step 4.
-export {};
+// MAIN-world error collector (spec 6.3). Runs in the page's own world on
+// allowed sites: wraps console.error/warn, listens for errors and unhandled
+// rejections, and records failed fetch/XHR requests (method, URL without
+// query, status). No bodies, headers or cookies. Keeps the last 50 and hands
+// them to the Glassmark content script on request.
+type Entry = { type: "console" | "exception" | "rejection" | "request"; message: string; source?: string; status?: number; at: string };
+
+const KEY = "__glassmarkErrors";
+const w = window as unknown as Record<string, unknown>;
+
+if (!w[KEY]) {
+  const buf: Entry[] = [];
+  w[KEY] = true;
+  const push = (e: Entry) => {
+    e.message = String(e.message).slice(0, 500);
+    if (e.source) e.source = String(e.source).slice(0, 200);
+    buf.push(e);
+    if (buf.length > 50) buf.shift();
+    window.postMessage({ __glassmark: "error", entry: e }, "*");
+  };
+  const now = () => new Date().toISOString();
+  const text = (a: unknown): string => {
+    if (a instanceof Error) return `${a.name}: ${a.message}`;
+    if (typeof a === "string") return a;
+    try {
+      return JSON.stringify(a);
+    } catch {
+      return String(a);
+    }
+  };
+  const stripQuery = (u: string): string => {
+    try {
+      const x = new URL(u, location.href);
+      return x.origin === location.origin ? x.pathname : `${x.origin}${x.pathname}`;
+    } catch {
+      return String(u).split(/[?#]/)[0];
+    }
+  };
+  const frameOf = (err: unknown): string | undefined => {
+    const stack = err instanceof Error ? err.stack : undefined;
+    const m = stack?.split("\n").find((l) => /:\d+:\d+/.test(l) && !l.includes(KEY));
+    const loc = m?.match(/\(?((?:https?:|webpack:|\/)[^()\s]+?):(\d+):\d+\)?$/);
+    return loc ? `${loc[1].split("/").pop()}:${loc[2]}` : undefined;
+  };
+
+  for (const level of ["error", "warn"] as const) {
+    const orig = console[level];
+    console[level] = function (...args: unknown[]) {
+      try {
+        push({ type: "console", message: args.map(text).join(" "), source: frameOf(args.find((a) => a instanceof Error)), at: now() });
+      } catch {
+        /* never break the page */
+      }
+      return orig.apply(this, args);
+    };
+  }
+  addEventListener("error", (e) => {
+    if (!(e instanceof ErrorEvent)) return;
+    push({ type: "exception", message: e.error ? text(e.error) : e.message, source: e.filename ? `${e.filename.split("/").pop()}:${e.lineno}` : undefined, at: now() });
+  }, true);
+  addEventListener("unhandledrejection", (e) => {
+    push({ type: "rejection", message: text(e.reason), source: frameOf(e.reason), at: now() });
+  });
+
+  const origFetch = window.fetch;
+  window.fetch = async function (input: RequestInfo | URL, init?: RequestInit) {
+    const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
+    const url = stripQuery(input instanceof Request ? input.url : String(input));
+    try {
+      const res = await origFetch.call(this, input, init);
+      if (res.status >= 400) push({ type: "request", message: `${method} ${url}`, status: res.status, at: now() });
+      return res;
+    } catch (err) {
+      push({ type: "request", message: `${method} ${url}`, status: 0, at: now() });
+      throw err;
+    }
+  };
+
+  const open = XMLHttpRequest.prototype.open;
+  const send = XMLHttpRequest.prototype.send;
+  const meta = new WeakMap<XMLHttpRequest, { method: string; url: string }>();
+  XMLHttpRequest.prototype.open = function (this: XMLHttpRequest, method: string, url: string | URL, ...rest: unknown[]) {
+    meta.set(this, { method: String(method).toUpperCase(), url: stripQuery(String(url)) });
+    return (open as (...a: unknown[]) => void).call(this, method, url, ...rest);
+  } as typeof XMLHttpRequest.prototype.open;
+  XMLHttpRequest.prototype.send = function (this: XMLHttpRequest, body?: Document | XMLHttpRequestBodyInit | null) {
+    const m = meta.get(this);
+    if (m) {
+      this.addEventListener("loadend", () => {
+        if (this.status >= 400 || this.status === 0) push({ type: "request", message: `${m.method} ${m.url}`, status: this.status, at: now() });
+      });
+    }
+    return send.call(this, body);
+  };
+
+  // The content script asks for the buffer when it starts.
+  addEventListener("message", (e) => {
+    if (e.source === window && (e.data as { __glassmark?: string })?.__glassmark === "errors?") {
+      window.postMessage({ __glassmark: "errors", entries: buf }, "*");
+    }
+  });
+}

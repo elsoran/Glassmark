@@ -1,5 +1,5 @@
 // Messages between the content script, side panel, welcome page and service worker.
-import type { Item } from "./item";
+import type { Item, Rect } from "./item";
 import type { SessionState } from "./protocol";
 import type { Settings } from "./settings";
 
@@ -29,7 +29,8 @@ export type Request =
   | { t: "setSettings"; patch: Partial<Settings> }
   | { t: "alwaysOn"; origin: string; on: boolean }
   | { t: "armTab"; tabId: number }
-  | { t: "capture"; rect: { x: number; y: number; width: number; height: number }; dpr: number }
+  | { t: "capture"; req: { rect: Rect; viewportWidth: number; redact: Rect[] } }
+  | { t: "zoom" }
   | { t: "viewport"; op: unknown }
   | { t: "toast"; text: string }
   | { t: "focusItem"; tabId: number; id: string }

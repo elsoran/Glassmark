@@ -108,9 +108,10 @@ test("reopen sends the item back with a note", async () => {
   const composer = root.getByRole("dialog", { name: "New comment" });
   await composer.locator("textarea").fill("Make the title bigger");
   await page.keyboard.press("Enter");
-  await expect(composer).toBeHidden();
+  await expect(root.locator(".pin")).toHaveCount(1);
   await page.keyboard.press("Escape");
   await page.keyboard.press("s");
+  await expect(root.getByText("Sent 1 item")).toBeVisible();
   const [id] = Agent.ids((await agent.index()).text);
   await agent.post(`items/${id}/claim`);
   await agent.post(`items/${id}/resolve`, { summary: "Title is 32px now." });

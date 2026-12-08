@@ -11,8 +11,8 @@ import { overlayCSS } from "./overlay.css";
 import { rpc } from "./rpc";
 import { Store, type Mode } from "./store";
 import { handleModeKey } from "./modes";
+import { listenForErrors, setZoom } from "./evidence";
 
-declare const __DEV__: boolean;
 
 function sheet(css: string): CSSStyleSheet | null {
   try {
@@ -59,6 +59,8 @@ class Overlay {
     this.watch();
     this.listen();
     this.store.subscribe(() => this.sync());
+    listenForErrors();
+    rpc<number>({ t: "zoom" }).then((z) => setZoom(z));
     rpc<Snapshot>({ t: "snapshot" }).then((s) => s && this.apply(s));
     rpc<Item[]>({ t: "items", site: location.origin }).then((items) => items && this.store.set({ items }));
   }

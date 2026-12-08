@@ -29,6 +29,14 @@ type Listener = () => void;
 
 export class Store {
   host!: HTMLElement;
+  /** Saves in flight (screenshots take a moment); Send waits for them. */
+  saving = new Set<Promise<unknown>>();
+  track<T>(p: Promise<T>): Promise<T> {
+    this.saving.add(p);
+    const done = () => this.saving.delete(p);
+    p.then(done, done);
+    return p;
+  }
   state: OverlayState = {
     mode: "mouse",
     snapshot: { app: "unknown", session: null, settings: withDefaults(undefined) },

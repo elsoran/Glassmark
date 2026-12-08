@@ -116,6 +116,7 @@ export async function launch(opts: { extensionId?: string; settings?: Record<str
 export async function openSite(env: Env, pathname = "/"): Promise<Page> {
   const page = env.ctx.pages().find((p) => p.url() === "about:blank") ?? (await env.ctx.newPage());
   await page.goto(env.site + pathname);
+  await page.bringToFront();
   return page;
 }
 
@@ -126,6 +127,8 @@ export async function tabIdOf(env: Env, page: Page): Promise<number> {
 
 export async function arm(env: Env, page: Page): Promise<void> {
   const id = await tabIdOf(env, page);
+  // The welcome tab opens on install and takes focus; captures need the page in front.
+  await page.bringToFront();
   await env.sw.evaluate((tabId) => (self as unknown as { glassmarkTest: { toggleArm(id: number): Promise<void> } }).glassmarkTest.toggleArm(tabId), id);
   await page.locator("glassmark-root").waitFor({ state: "attached" });
 }
