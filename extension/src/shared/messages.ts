@@ -1,0 +1,47 @@
+// Messages between the content script, side panel, welcome page and service worker.
+import type { Item } from "./item";
+import type { SessionState } from "./protocol";
+import type { Settings } from "./settings";
+
+export type AppStatus = "unknown" | "connecting" | "ready" | "missing" | "error";
+
+export interface Snapshot {
+  app: AppStatus;
+  appError?: string;
+  session: SessionState | null;
+  settings: Settings;
+}
+
+/** Content / pages → service worker. */
+export type Request =
+  | { t: "snapshot" }
+  | { t: "connect" }
+  | { t: "items"; site?: string }
+  | { t: "save"; item: Item; screenshots?: { role: "crop" | "before" | "after"; dataUrl: string; width: number; height: number }[] }
+  | { t: "send"; site?: string }
+  | { t: "reply"; id: string; body: string }
+  | { t: "accept"; id: string }
+  | { t: "reopen"; id: string; note?: string }
+  | { t: "discard"; id: string }
+  | { t: "activity" }
+  | { t: "openPanel" }
+  | { t: "endSession" }
+  | { t: "setSettings"; patch: Partial<Settings> }
+  | { t: "alwaysOn"; origin: string; on: boolean }
+  | { t: "armTab"; tabId: number }
+  | { t: "capture"; rect: { x: number; y: number; width: number; height: number }; dpr: number }
+  | { t: "viewport"; op: unknown }
+  | { t: "toast"; text: string }
+  | { t: "focusItem"; tabId: number; id: string }
+  | { t: "copyPrompt" }
+  | { t: "shouldArm" };
+
+/** Service worker → content / pages (broadcast). */
+export type Broadcast =
+  | { t: "state"; snapshot: Snapshot }
+  | { t: "items"; items: Item[] }
+  | { t: "item"; item: Item }
+  | { t: "toast"; text: string }
+  | { t: "disarm" }
+  | { t: "focusItem"; id: string }
+  | { t: "command"; command: "send" };

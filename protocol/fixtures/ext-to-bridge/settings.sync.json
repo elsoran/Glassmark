@@ -1,0 +1,11 @@
+{
+  "v": 1,
+  "type": "settings.sync",
+  "id": "r6",
+  "payload": {
+    "idleMinutes": 10,
+    "allowQuestions": true,
+    "localOnly": false,
+    "retentionDays": 30
+  }
+}

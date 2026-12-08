@@ -1,0 +1,148 @@
+{
+  "v": 1,
+  "type": "item.update",
+  "payload": {
+    "id": "01JF8Q7Z3K4M5N6P7Q8R9S0T1V",
+    "kind": "text",
+    "status": "needs_input",
+    "comment": "Change to \"Save and close\" and keep it on one line at 375px.",
+    "chip": "copy",
+    "site": "https://staging.example.dev",
+    "url": "https://staging.example.dev/tickets/42",
+    "title": "Ticket 42",
+    "viewport": {
+      "width": 375,
+      "height": 812,
+      "dpr": 2,
+      "zoom": 1,
+      "emulated": true,
+      "mobile": false,
+      "colorScheme": "light"
+    },
+    "targets": [
+      {
+        "selector": "[data-testid=\"ticket-save\"]",
+        "tag": "button",
+        "name": "Save changes",
+        "role": "button",
+        "text": "Save changes",
+        "attributes": {
+          "data-testid": "ticket-save",
+          "type": "button"
+        },
+        "rect": {
+          "x": 24,
+          "y": 310,
+          "width": 120,
+          "height": 36
+        },
+        "shadowHosts": [
+          "app-shell"
+        ],
+        "frame": "https://staging.example.dev/embed",
+        "styles": {
+          "padding": "8px 12px"
+        },
+        "outerHTML": "<button data-testid=\"ticket-save\">Save changes</button>",
+        "ancestors": [
+          "div.actions",
+          "form.ticket-form"
+        ]
+      }
+    ],
+    "anchor": {
+      "selector": "[data-testid=\"ticket-save\"]",
+      "offsetPct": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "docPoint": {
+        "x": 84,
+        "y": 328
+      },
+      "textQuote": {
+        "exact": "Save changes",
+        "prefix": "",
+        "suffix": ""
+      }
+    },
+    "textEdit": {
+      "original": "Save changes",
+      "replacement": "Save and close",
+      "stale": true
+    },
+    "drawing": {
+      "bbox": {
+        "x": 10,
+        "y": 20,
+        "width": 100,
+        "height": 50
+      },
+      "strokes": [
+        {
+          "tool": "arrow",
+          "points": [
+            [
+              10,
+              20
+            ],
+            [
+              110,
+              70
+            ]
+          ]
+        }
+      ]
+    },
+    "screenshots": [
+      {
+        "role": "before",
+        "blob": "01JF8Q7Z3K4M5N6P7Q8R9S0T1V-before.png",
+        "width": 400,
+        "height": 200
+      },
+      {
+        "role": "after",
+        "blob": "01JF8Q7Z3K4M5N6P7Q8R9S0T1V-after.png",
+        "width": 400,
+        "height": 200
+      }
+    ],
+    "errors": [
+      {
+        "type": "request",
+        "message": "POST /api/tickets/42",
+        "status": 500,
+        "at": "2026-12-08T10:00:00.000Z"
+      },
+      {
+        "type": "console",
+        "message": "TypeError: Cannot read properties of undefined (reading 'priority')",
+        "source": "TicketForm.tsx:88",
+        "at": "2026-12-08T10:00:01.000Z"
+      }
+    ],
+    "thread": [
+      {
+        "author": "agent",
+        "body": "Is 14px OK at 375px?",
+        "kind": "question",
+        "choices": [
+          "Yes",
+          "No"
+        ],
+        "at": "2026-12-08T10:01:00.000Z"
+      }
+    ],
+    "createdAt": "2026-12-08T10:00:02.000Z",
+    "updatedAt": "2026-12-08T10:00:02.000Z",
+    "resolution": {
+      "summary": "Label changed.",
+      "files": [
+        "TicketForm.tsx"
+      ],
+      "commit": "abc1234",
+      "at": "2026-12-08T10:02:00.000Z"
+    }
+  }
+}

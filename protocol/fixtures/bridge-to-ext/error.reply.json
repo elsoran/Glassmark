@@ -1,0 +1,8 @@
+{
+  "v": 1,
+  "type": "item.upsert",
+  "id": "r2",
+  "payload": {
+    "error": "store: status change not allowed: claimed → draft"
+  }
+}

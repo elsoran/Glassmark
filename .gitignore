@@ -7,3 +7,5 @@ dist/
 /bridge/glassmark.exe
 test-results/
 playwright-report/
+e2e/test-results/
+e2e/playwright-report/

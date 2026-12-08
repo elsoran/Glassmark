@@ -1,0 +1,44 @@
+// Extension pages (side panel, welcome): accent gradient backdrop + glass cards.
+export const pageCSS = /* css */ `
+html, body { margin: 0; min-height: 100%; }
+body { font: 13px/1.4 system-ui, -apple-system, "Segoe UI Variable", "Segoe UI", sans-serif; }
+.gm-page {
+  min-height: 100vh; box-sizing: border-box; padding: 12px; color: var(--text);
+  background:
+    radial-gradient(120% 80% at 0% 0%, color-mix(in srgb, var(--accent) 55%, #fff) 0%, transparent 60%),
+    radial-gradient(120% 80% at 100% 100%, color-mix(in srgb, var(--accent) 35%, #9fd3ff) 0%, transparent 60%),
+    color-mix(in srgb, var(--accent) 12%, #eef3fa);
+  background-size: 200% 200%;
+  animation: gm-drift 24s ease-in-out infinite alternate;
+  display: flex; flex-direction: column; gap: 10px;
+}
+.gm-page[data-appearance="dark"] {
+  background:
+    radial-gradient(120% 80% at 0% 0%, color-mix(in srgb, var(--accent) 45%, #000) 0%, transparent 60%),
+    radial-gradient(120% 80% at 100% 100%, color-mix(in srgb, var(--accent) 30%, #102030) 0%, transparent 60%),
+    #11141a;
+  background-size: 200% 200%;
+}
+@keyframes gm-drift { from { background-position: 0% 0%; } to { background-position: 100% 100%; } }
+@media (prefers-reduced-motion: reduce) { .gm-page { animation: none; } }
+.card { border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.card h2 { margin: 0; font-size: 14px; }
+.row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.row.between { justify-content: space-between; }
+.seg { display: inline-flex; border-radius: 999px; padding: 2px; gap: 2px; background: rgba(127,127,127,0.15); }
+.seg .btn { border-radius: 999px; min-height: 24px; }
+.muted { color: var(--muted); }
+.small { font-size: 12px; }
+.prompt { font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; padding: 8px; border-radius: 10px; background: rgba(127,127,127,0.12); }
+.list { display: flex; flex-direction: column; gap: 8px; }
+.item { cursor: pointer; }
+.item .comment { font-size: 13px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; background: var(--tone); }
+.thread { display: flex; flex-direction: column; gap: 6px; }
+.msg { padding: 6px 8px; border-radius: 10px; background: rgba(127,127,127,0.12); }
+.msg.agent { border-left: 3px solid var(--needs); }
+.resolution { padding: 8px; border-radius: 10px; background: color-mix(in srgb, var(--resolved) 14%, transparent); }
+code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+details summary { cursor: pointer; }
+label.opt { display: flex; gap: 8px; align-items: center; }
+`;

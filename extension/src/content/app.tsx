@@ -1,0 +1,421 @@
+// The overlay UI: toolbar, pins, composer and item cards, inside the shadow root.
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import type { TargetedKeyboardEvent } from "preact";
+import { CHIPS, STATUS_LABEL, tone, now, type Chip, type Item } from "../shared/item";
+import { ulid } from "../shared/ulid";
+import { elementAt, elementContext, resolveSelector, selectorFor } from "./context";
+import { collectEvidence, currentViewport } from "./evidence";
+import { rpc } from "./rpc";
+import { type Mode, type Store, useStore } from "./store";
+
+const MODES: { mode: Mode; label: string; key: string }[] = [
+  { mode: "mouse", label: "Mouse", key: "M" },
+  { mode: "comment", label: "Comment", key: "C" },
+  { mode: "pick", label: "Pick", key: "P" },
+  { mode: "draw", label: "Draw", key: "D" },
+  { mode: "text", label: "Text", key: "T" },
+];
+
+function samePage(a: string, b: string): boolean {
+  try {
+    const x = new URL(a);
+    const y = new URL(b);
+    return x.origin === y.origin && x.pathname === y.pathname;
+  } catch {
+    return false;
+  }
+}
+
+/** Items to show as pins on this page, numbered in creation order. */
+export function pagePins(items: Item[], href: string): { item: Item; n: number }[] {
+  return items
+    .filter((i) => i.status !== "accepted" && samePage(i.url, href))
+    .sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1))
+    .map((item, idx) => ({ item, n: idx + 1 }));
+}
+
+/** Viewport position of an item's anchor (element + offset, else document point). */
+export function anchorPoint(item: Item): { x: number; y: number } {
+  const a = item.anchor;
+  const el = a.selector ? resolveSelector(a.selector, item.targets[0]?.shadowHosts) : null;
+  if (el) {
+    const r = el.getBoundingClientRect();
+    if (r.width || r.height) {
+      const px = a.offsetPct?.x ?? 0.5;
+      const py = a.offsetPct?.y ?? 0.5;
+      return { x: r.left + px * r.width, y: r.top + py * r.height };
+    }
+  }
+  return { x: a.docPoint.x - scrollX, y: a.docPoint.y - scrollY };
+}
+
+function clampBox(x: number, y: number, w: number, h: number): { left: number; top: number } {
+  const left = Math.max(12, Math.min(x + 14, innerWidth - w - 12));
+  let top = y + 14;
+  if (top + h > innerHeight - 70) top = Math.max(12, y - h - 14);
+  return { left, top };
+}
+
+function useTick(store: Store, items: Item[]): number {
+  // Re-render pins on scroll/resize (rAF-throttled) and when anchored elements resize.
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let raf = 0;
+    const bump = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        setTick((t) => t + 1);
+      });
+    };
+    addEventListener("scroll", bump, { capture: true, passive: true });
+    addEventListener("resize", bump, { passive: true });
+    const ro = new ResizeObserver(bump);
+    for (const it of items) {
+      const el = resolveSelector(it.anchor.selector, it.targets[0]?.shadowHosts);
+      if (el) ro.observe(el);
+    }
+    return () => {
+      removeEventListener("scroll", bump, { capture: true } as EventListenerOptions);
+      removeEventListener("resize", bump);
+      ro.disconnect();
+      cancelAnimationFrame(raf);
+    };
+  }, [store, items]);
+  return tick;
+}
+
+export function App({ store }: { store: Store }) {
+  const s = useStore(store);
+  const pins = pagePins(s.items, location.href);
+  useTick(store, s.items);
+  return (
+    <>
+      <div class="pins markup">
+        {pins.map(({ item, n }) => (
+          <Pin key={item.id} item={item} n={n} onOpen={() => store.set({ openItem: item.id, draft: null })} />
+        ))}
+      </div>
+      {s.mode === "comment" && !s.draft && <CaptureLayer store={store} />}
+      {s.draft && <Composer store={store} />}
+      {s.openItem && <ItemCard store={store} id={s.openItem} />}
+      <Toolbar store={store} />
+      {s.help && <Help store={store} />}
+      {s.toast && <div class="toast glass">{s.toast}</div>}
+    </>
+  );
+}
+
+function Pin({ item, n, onOpen }: { item: Item; n: number; onOpen: () => void }) {
+  const p = anchorPoint(item);
+  if (p.x < -20 || p.y < -20 || p.x > innerWidth + 20 || p.y > innerHeight + 20) return null;
+  return (
+    <button
+      class={`pin tone-${tone(item.status)}${item.status === "draft" ? " draft" : ""}`}
+      style={{ left: `${p.x}px`, top: `${p.y}px` }}
+      title={`${n}. ${STATUS_LABEL[item.status]}: ${item.comment}`}
+      onClick={(e) => {
+        e.stopPropagation();
+        onOpen();
+      }}
+    >
+      {n}
+      {item.status === "needs_input" && <span class="q">?</span>}
+    </button>
+  );
+}
+
+function CaptureLayer({ store }: { store: Store }) {
+  return (
+    <div
+      class="capture"
+      onPointerDown={(e) => e.preventDefault()}
+      onClick={(e) => {
+        e.preventDefault();
+        const el = elementAt(e.clientX, e.clientY, store.host);
+        if (!el) return;
+        store.set({ draft: { el, x: e.clientX, y: e.clientY, kind: "comment", comment: "" }, openItem: null });
+      }}
+    />
+  );
+}
+
+declare global {
+  interface Window {
+    __glassmark?: boolean;
+  }
+}
+
+function Composer({ store }: { store: Store }) {
+  const s = useStore(store);
+  const d = s.draft!;
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  useLayoutEffect(() => ref.current?.focus(), []);
+  const pos = clampBox(d.x, d.y, 320, 170);
+
+  const save = async () => {
+    const comment = (ref.current?.value ?? "").trim();
+    if (!comment || busy) return;
+    setBusy(true);
+    const el = d.el;
+    const r = el.getBoundingClientRect();
+    const id = ulid();
+    const item: Item = {
+      id,
+      kind: d.kind,
+      status: "draft",
+      comment,
+      chip: d.chip,
+      site: location.origin,
+      url: location.href,
+      title: document.title.slice(0, 200),
+      viewport: currentViewport(),
+      targets: [el, ...(d.extra ?? [])].map(elementContext),
+      anchor: {
+        selector: selectorFor(el),
+        offsetPct: { x: r.width ? (d.x - r.left) / r.width : 0.5, y: r.height ? (d.y - r.top) / r.height : 0.5 },
+        docPoint: { x: Math.round(d.x + scrollX), y: Math.round(d.y + scrollY) },
+      },
+      screenshots: [],
+      errors: [],
+      thread: [],
+      createdAt: now(),
+      updatedAt: now(),
+    };
+    const ev = await collectEvidence(item, { x: d.x, y: d.y }, el);
+    const res = await rpc<{ item?: Item; error?: string }>({ t: "save", item: { ...item, errors: ev.errors }, screenshots: ev.screenshots });
+    setBusy(false);
+    if (res?.error) {
+      setErr(res.error);
+      return;
+    }
+    store.set((st) => ({ draft: null, items: upsert(st.items, res.item!) }));
+  };
+
+  const onKey = (e: TargetedKeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      save();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      store.set({ draft: null });
+    }
+  };
+
+  return (
+    <div class="popover glass" style={{ left: `${pos.left}px`, top: `${pos.top}px` }} role="dialog" aria-label="New comment">
+      <textarea
+        ref={ref}
+        class="field"
+        data-glassmark-field
+        placeholder="What should change? (Enter to save, Shift+Enter for a new line)"
+        onKeyDown={onKey}
+      />
+      <div class="row">
+        {CHIPS.map((c) => (
+          <button
+            class="btn chip"
+            aria-pressed={d.chip === c}
+            onClick={() => store.set((st) => ({ draft: { ...st.draft!, chip: st.draft!.chip === c ? undefined : (c as Chip) } }))}
+          >
+            {c}
+          </button>
+        ))}
+      </div>
+      {err && <div class="meta" role="alert">{err}</div>}
+      <div class="row end">
+        <button class="btn" onClick={() => store.set({ draft: null })}>
+          Cancel <kbd>Esc</kbd>
+        </button>
+        <button class="btn primary" disabled={busy} onClick={save}>
+          Save <kbd>↵</kbd>
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function upsert(items: Item[], it: Item): Item[] {
+  const rest = items.filter((x) => x.id !== it.id);
+  return it.status === "accepted" ? rest : [...rest, it];
+}
+
+function ItemCard({ store, id }: { store: Store; id: string }) {
+  const s = useStore(store);
+  const item = s.items.find((i) => i.id === id);
+  const [reopen, setReopen] = useState(false);
+  const replyRef = useRef<HTMLTextAreaElement>(null);
+  const noteRef = useRef<HTMLTextAreaElement>(null);
+  if (!item) return null;
+  const p = anchorPoint(item);
+  const pos = clampBox(p.x, p.y, 320, 260);
+  const close = () => store.set({ openItem: null });
+  const question = item.status === "needs_input";
+
+  const sendReply = async () => {
+    const body = replyRef.current?.value.trim();
+    if (!body) return;
+    const r = await rpc<{ error?: string }>({ t: "reply", id: item.id, body });
+    if (r?.error) store.set({ toast: r.error });
+    else if (replyRef.current) replyRef.current.value = "";
+  };
+
+  return (
+    <div class="popover glass" style={{ left: `${pos.left}px`, top: `${pos.top}px` }} role="dialog" aria-label="Item">
+      <div class="row">
+        <span class={`badge tone-${tone(item.status)}`}>
+          <span class="dot" /> {item.status === "claimed" ? "Agent working" : STATUS_LABEL[item.status]}
+        </span>
+        {item.chip && <span class="meta">· {item.chip}</span>}
+      </div>
+      <div>{item.comment}</div>
+      {item.thread.length > 0 && (
+        <div class="thread">
+          {item.thread.map((m) => (
+            <div class={`msg ${m.author}`}>
+              <div class="who">{m.author === "agent" ? (m.kind === "question" ? "Agent asks" : "Agent") : "You"}</div>
+              {m.body}
+              {m.choices && m.choices.length > 0 && question && (
+                <div class="row" style={{ marginTop: "4px" }}>
+                  {m.choices.map((c) => (
+                    <button class="btn chip" onClick={() => rpc({ t: "reply", id: item.id, body: c })}>
+                      {c}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      {item.resolution && (
+        <div class="resolution">
+          <div class="who meta">Agent's summary</div>
+          {item.resolution.summary}
+        </div>
+      )}
+      {item.status !== "draft" && item.status !== "resolved" && (
+        <textarea
+          ref={replyRef}
+          class="field"
+          data-glassmark-field
+          rows={2}
+          placeholder={question ? "Answer the agent (Enter sends)" : "Add a note for the agent (Enter sends)"}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              sendReply();
+            } else if (e.key === "Escape") close();
+          }}
+        />
+      )}
+      {item.status === "resolved" && reopen && (
+        <textarea ref={noteRef} class="field" data-glassmark-field rows={2} placeholder="What's still wrong? (optional)" />
+      )}
+      <div class="row end">
+        <button class="btn" onClick={close}>
+          Close
+        </button>
+        {item.status === "resolved" && !reopen && (
+          <>
+            <button class="btn" onClick={() => setReopen(true)}>
+              Reopen
+            </button>
+            <button class="btn primary" onClick={async () => { await rpc({ t: "accept", id: item.id }); close(); }}>
+              Accept
+            </button>
+          </>
+        )}
+        {item.status === "resolved" && reopen && (
+          <button class="btn primary" onClick={async () => { await rpc({ t: "reopen", id: item.id, note: noteRef.current?.value }); close(); }}>
+            Reopen
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Toolbar({ store }: { store: Store }) {
+  const s = useStore(store);
+  const session = s.snapshot.session;
+  const live = !!session && !session.ended && session.tunnel === "up";
+  const local = !!session && !session.ended && session.tunnel === "off" && !!session.link;
+  const drafts = s.items.filter((i) => i.status === "draft").length;
+  let status = "";
+  if (s.snapshot.app === "missing") status = "App not installed";
+  else if (s.snapshot.app === "connecting" || session?.tunnel === "starting") status = "Starting…";
+  else if (session?.tunnel === "down") status = "Link down, retrying";
+  else if (session?.ended) status = "Session ended";
+  return (
+    <div class="toolbar glass" role="toolbar" aria-label="Glassmark">
+      {MODES.map((m) => (
+        <button class="btn" aria-pressed={s.mode === m.mode} title={`${m.label} (${m.key})`} onClick={() => store.set({ mode: m.mode, draft: null })}>
+          {m.label}
+        </button>
+      ))}
+      <span class="sep" />
+      <button class="btn" disabled={!drafts} title="Send drafts (S)" onClick={() => sendAll(store)}>
+        Send{drafts ? ` ${drafts}` : ""}
+      </button>
+      <span class="sep" />
+      <span class="label" data-viewport-label>
+        {Math.round(innerWidth)} × {Math.round(innerHeight)} · {Math.round(devicePixelRatio * 100) / 100}
+      </span>
+      {(live || local) && (
+        <span class="live" title={live ? "A public link is open for this session" : "Local-only link"}>
+          <span class="dot" />
+          {live ? "Live link" : "Local link"}
+          <button class="btn" title="End session (Alt+Shift+Q)" aria-label="End session" onClick={() => rpc({ t: "endSession" })}>
+            ✕
+          </button>
+        </span>
+      )}
+      {status && <span class="label">{status}</span>}
+      <button class="btn" title="Side panel (L)" onClick={() => rpc({ t: "openPanel" })}>
+        ☰
+      </button>
+      <button class="btn" title="Keys (?)" onClick={() => store.set((st) => ({ help: !st.help }))}>
+        ?
+      </button>
+    </div>
+  );
+}
+
+export async function sendAll(store: Store): Promise<void> {
+  const r = await rpc<{ sent: number; error?: string }>({ t: "send" });
+  store.set({ toast: r?.error ?? (r?.sent ? `Sent ${r.sent} item${r.sent === 1 ? "" : "s"}` : "No drafts to send") });
+}
+
+const HELP: [string, string][] = [
+  ["M / Esc", "Mouse: use the page normally"],
+  ["C", "Comment: click anywhere to pin a comment"],
+  ["P", "Pick: choose an element (↑ ↓ ← → to move)"],
+  ["D", "Draw: F pen, R box, A arrow, B blur, Z undo, Enter to comment"],
+  ["T", "Text: select text and type the replacement"],
+  ["S", "Send drafts"],
+  ["L", "Side panel"],
+  ["H", "Hide or show markup"],
+  ["1–6, 0", "Viewport presets, restore"],
+  ["[ ] { }", "Narrow or widen by 10 / 100 px"],
+  ["O / W", "Swap width and height / exact width"],
+  ["`", "Pass the next key to the page"],
+];
+
+function Help({ store }: { store: Store }) {
+  return (
+    <div class="help glass" role="dialog" aria-label="Glassmark keys" onClick={() => store.set({ help: false })}>
+      <h2>Glassmark keys</h2>
+      <dl>
+        {HELP.map(([k, v]) => (
+          <>
+            <dt>{k}</dt>
+            <dd>{v}</dd>
+          </>
+        ))}
+      </dl>
+    </div>
+  );
+}

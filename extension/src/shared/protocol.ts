@@ -1,0 +1,64 @@
+// Extension ⇄ bridge native messaging protocol (spec 7).
+import type { Item } from "./item";
+
+export const HOST_NAME = "dev.glassmark.bridge";
+export const PROTOCOL_VERSION = 1;
+
+export type MessageType =
+  | "hello"
+  | "item.upsert"
+  | "item.send"
+  | "blob.put"
+  | "item.update"
+  | "thread.append"
+  | "session.state"
+  | "settings.sync"
+  | "keepalive";
+
+export interface Envelope<T = unknown> {
+  v: 1;
+  type: MessageType;
+  id?: string;
+  payload?: T;
+}
+
+export interface BridgeSettings {
+  idleMinutes: number;
+  allowQuestions: boolean;
+  localOnly: boolean;
+  retentionDays: number;
+}
+
+export interface SessionState {
+  sessionId: string;
+  link: string;
+  prompt: string;
+  tunnel: "starting" | "up" | "down" | "off";
+  tunnelError?: string;
+  localOnly: boolean;
+  agentConnected: boolean;
+  deadLinks?: string[];
+  ended: boolean;
+  reason?: string;
+}
+
+export interface Requests {
+  hello: { version: string; settings: BridgeSettings };
+  "item.upsert": Item;
+  "item.send": { ids: string[] };
+  "blob.put": { name: string; data: string };
+  "thread.append": { id: string; body: string };
+  "settings.sync": BridgeSettings;
+  keepalive: { active: boolean };
+}
+
+export type Reply = { ok?: boolean; error?: string; [k: string]: unknown };
+
+export function envelope<T>(type: MessageType, id: string | undefined, payload: T): Envelope<T> {
+  return { v: PROTOCOL_VERSION, type, id, payload };
+}
+
+/** A reply from the bridge reuses the request's type and id. */
+export function isReplyTo(e: Envelope, id: string): boolean {
+  return e.id === id;
+}

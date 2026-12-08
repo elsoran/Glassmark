@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Fixture tickets</title>
+    <style>
+      body { font: 16px system-ui, sans-serif; margin: 0; padding: 24px; background: #fafafa; }
+      .card { padding: 4px; border: 1px solid #ccc; border-radius: 8px; margin: 12px 0; max-width: 480px; background: #fff; }
+      .dark { background: #111; color: #eee; padding: 24px; }
+      .busy { height: 120px; background: repeating-linear-gradient(45deg, #f33 0 10px, #33f 10px 20px, #ff3 20px 30px); }
+    </style>
+  </head>
+  <body>
+    <h1 id="title">Tickets</h1>
+    <form class="ticket-form">
+      <label for="subject">Subject</label>
+      <input id="subject" name="subject" />
+      <textarea id="notes"></textarea>
+      <div class="actions"><button type="button" data-testid="ticket-save">Save changes</button></div>
+    </form>
+    <div class="card" data-testid="card"><p class="card-body">Card padding is cramped.</p></div>
+    <button id="open-dialog" type="button">Open dialog</button>
+    <dialog id="dlg"><p>Modal dialog</p><button id="close-dialog" type="button">Close</button></dialog>
+    <div class="dark"><p id="dark-text">Dark section</p></div>
+    <div class="busy"></div>
+    <div id="log"></div>
+    <script>
+      // Page shortcuts: if Glassmark keys leak, these record them.
+      window.pageKeys = [];
+      document.addEventListener("keydown", (e) => window.pageKeys.push(e.key));
+      document.getElementById("open-dialog").onclick = () => document.getElementById("dlg").showModal();
+      document.getElementById("close-dialog").onclick = () => document.getElementById("dlg").close();
+      document.querySelector("[data-testid=ticket-save]").onclick = () => {
+        fetch("/api/tickets/42?token=secret", { method: "POST" });
+        console.error(new TypeError("Cannot read properties of undefined (reading 'priority')"));
+      };
+    </script>
+  </body>
+</html>

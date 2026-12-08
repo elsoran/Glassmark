@@ -1,0 +1,388 @@
+// Side panel: session and agent prompt, Batch/Live, marks for the current site, settings.
+import { render } from "preact";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { glassCSS } from "../ui/glass.css";
+import { pageCSS } from "../ui/page.css";
+import { InstallApp } from "../ui/install";
+import { STATUS_LABEL, sortForList, tone, type Item } from "../shared/item";
+import type { Broadcast, Request, Snapshot } from "../shared/messages";
+import { errorCaptureOn, screenshotsOn, withDefaults, type Settings } from "../shared/settings";
+
+const style = document.createElement("style");
+style.textContent = glassCSS + pageCSS;
+document.head.append(style);
+
+const rpc = <T,>(r: Request) => chrome.runtime.sendMessage(r) as Promise<T>;
+
+type Filter = "open" | "needs" | "resolved" | "all";
+const FILTERS: [Filter, string][] = [
+  ["open", "Open"],
+  ["needs", "Needs answer"],
+  ["resolved", "Resolved"],
+  ["all", "All"],
+];
+
+export function filterItems(items: Item[], f: Filter): Item[] {
+  const keep = (i: Item) => {
+    switch (f) {
+      case "open":
+        return ["draft", "sent", "claimed", "needs_input", "reopened"].includes(i.status);
+      case "needs":
+        return i.status === "needs_input";
+      case "resolved":
+        return i.status === "resolved";
+      default:
+        return i.status !== "accepted";
+    }
+  };
+  return sortForList(items.filter(keep));
+}
+
+function useActiveTab(): chrome.tabs.Tab | null {
+  const [tab, setTab] = useState<chrome.tabs.Tab | null>(null);
+  useEffect(() => {
+    // ?tab=<id> pins the panel to a tab (used when the panel is opened as a page).
+    const pinned = Number(new URLSearchParams(location.search).get("tab"));
+    const refresh = () =>
+      pinned
+        ? chrome.tabs.get(pinned).then(setTab, () => setTab(null))
+        : chrome.tabs.query({ active: true, currentWindow: true }).then(([t]) => setTab(t ?? null));
+    refresh();
+    chrome.tabs.onActivated.addListener(refresh);
+    const onUpd = (_id: number, info: chrome.tabs.OnUpdatedInfo) => info.url && refresh();
+    chrome.tabs.onUpdated.addListener(onUpd);
+    return () => {
+      chrome.tabs.onActivated.removeListener(refresh);
+      chrome.tabs.onUpdated.removeListener(onUpd);
+    };
+  }, []);
+  return tab;
+}
+
+function originOf(url?: string): string | null {
+  try {
+    const u = new URL(url ?? "");
+    return u.protocol === "http:" || u.protocol === "https:" ? u.origin : null;
+  } catch {
+    return null;
+  }
+}
+
+function Panel() {
+  const [snap, setSnap] = useState<Snapshot>({ app: "unknown", session: null, settings: withDefaults(undefined) });
+  const [items, setItems] = useState<Item[]>([]);
+  const [filter, setFilter] = useState<Filter>("open");
+  const tab = useActiveTab();
+  const site = originOf(tab?.url);
+
+  useEffect(() => {
+    // Opening the panel connects to the app (and so starts a session).
+    const port = chrome.runtime.connect({ name: "panel" });
+    port.onMessage.addListener((m: Broadcast) => m.t === "state" && setSnap(m.snapshot));
+    const onMsg = (m: Broadcast) => {
+      if (m.t === "state") setSnap(m.snapshot);
+      if (m.t === "item") setItems((xs) => [...xs.filter((x) => x.id !== m.item.id), ...(m.item.status === "accepted" ? [] : [m.item])]);
+    };
+    chrome.runtime.onMessage.addListener(onMsg);
+    return () => {
+      chrome.runtime.onMessage.removeListener(onMsg);
+      port.disconnect();
+    };
+  }, []);
+  useEffect(() => {
+    rpc<Item[]>({ t: "items" }).then((xs) => setItems(xs ?? []));
+  }, [snap.session?.sessionId]);
+
+  const s = snap.settings;
+  const dark = s.appearance === "dark" || (s.appearance === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+  const siteItems = site ? items.filter((i) => i.site === site) : [];
+  const shown = filterItems(siteItems, filter);
+  const setSettings = (patch: Partial<Settings>) => rpc({ t: "setSettings", patch });
+
+  return (
+    <div class="gm-page" data-appearance={dark ? "dark" : "light"} data-theme={s.theme} style={{ "--accent": s.accent }}>
+      <div class="row between">
+        <div class="seg glass" role="radiogroup" aria-label="Send mode">
+          <button class="btn" aria-pressed={s.sendMode === "batch"} onClick={() => setSettings({ sendMode: "batch" })}>
+            Batch
+          </button>
+          <button class="btn" aria-pressed={s.sendMode === "live"} onClick={() => setSettings({ sendMode: "live" })}>
+            Live
+          </button>
+        </div>
+        {siteItems.some((i) => i.status === "draft") && (
+          <button class="btn primary" onClick={() => rpc({ t: "send", site: site ?? undefined })}>
+            Send drafts
+          </button>
+        )}
+      </div>
+
+      {snap.app === "missing" ? <InstallApp /> : <SessionCard snap={snap} />}
+
+      {site ? (
+        <>
+          <div class="row between">
+            <strong>Marks on {new URL(site).host}</strong>
+            {tab?.id !== undefined && (
+              <button class="btn" onClick={() => rpc({ t: "armTab", tabId: tab.id! })}>
+                Arm this tab
+              </button>
+            )}
+          </div>
+          <div class="seg glass" role="tablist">
+            {FILTERS.map(([f, label]) => (
+              <button class="btn" role="tab" aria-pressed={filter === f} onClick={() => setFilter(f)}>
+                {label}
+                {f === "needs" && siteItems.some((i) => i.status === "needs_input") ? ` ${siteItems.filter((i) => i.status === "needs_input").length}` : ""}
+              </button>
+            ))}
+          </div>
+          <div class="list">
+            {shown.length === 0 && <div class="muted small">No marks here yet. Arm the tab (Alt+Shift+G) and press C to comment.</div>}
+            {shown.map((it) => (
+              <ItemCard key={it.id} item={it} tabId={tab?.id} />
+            ))}
+          </div>
+          <SiteSettings site={site} settings={s} />
+        </>
+      ) : (
+        <div class="muted small">Open a website to see its marks.</div>
+      )}
+      <GeneralSettings settings={s} />
+    </div>
+  );
+}
+
+function SessionCard({ snap }: { snap: Snapshot }) {
+  const se = snap.session;
+  const [copied, setCopied] = useState(false);
+  const live = se && !se.ended;
+  return (
+    <div class="card glass" data-testid="session-card">
+      <div class="row between">
+        <h2>Review session</h2>
+        {live && (
+          <button class="btn" onClick={() => rpc({ t: "endSession" })} title="Alt+Shift+Q">
+            End session
+          </button>
+        )}
+      </div>
+      {!se && snap.app === "connecting" && <div class="muted">Starting the Glassmark app…</div>}
+      {snap.app === "error" && <div class="muted">The app reported an error: {snap.appError}</div>}
+      {se?.ended && (
+        <div class="row between">
+          <span class="muted">Session ended{se.reason ? ` (${se.reason})` : ""}. The old link no longer works.</span>
+          <button class="btn primary" onClick={() => rpc({ t: "connect" })}>
+            Start a new session
+          </button>
+        </div>
+      )}
+      {live && se.tunnel === "starting" && <div class="muted">Opening the link…</div>}
+      {live && se.tunnel === "down" && <div class="muted">The link dropped; reconnecting. {se.tunnelError}</div>}
+      {live && se.link && (
+        <>
+          <div class="small muted">Paste this to your agent:</div>
+          <div class="prompt" data-testid="agent-prompt">{se.prompt}</div>
+          <div class="row">
+            <button
+              class="btn primary"
+              onClick={async () => {
+                await navigator.clipboard.writeText(se.prompt);
+                setCopied(true);
+                setTimeout(() => setCopied(false), 1500);
+              }}
+            >
+              {copied ? "Copied" : "Copy agent prompt"}
+            </button>
+            <span class="small" data-testid="agent-status">
+              {se.agentConnected ? "Agent connected" : "Waiting for the agent to read the link"}
+            </span>
+          </div>
+          <div class="small muted">
+            {se.localOnly
+              ? "Local-only link: only agents on this computer can use it."
+              : "The link is public but unguessable, works only while this session is live, and traffic passes through Cloudflare."}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function ItemCard({ item, tabId }: { item: Item; tabId?: number }) {
+  const [reopen, setReopen] = useState(false);
+  const reply = useRef<HTMLTextAreaElement>(null);
+  const note = useRef<HTMLTextAreaElement>(null);
+  const send = async () => {
+    const body = reply.current?.value.trim();
+    if (!body) return;
+    await rpc({ t: "reply", id: item.id, body });
+    if (reply.current) reply.current.value = "";
+  };
+  return (
+    <div class={`card glass item tone-${tone(item.status)}`} data-item={item.id} onClick={() => tabId !== undefined && rpc({ t: "focusItem", tabId, id: item.id })}>
+      <div class="row between small">
+        <span class="row">
+          <span class="dot" /> {item.status === "claimed" ? "Agent working" : STATUS_LABEL[item.status]}
+        </span>
+        <span class="muted">
+          {item.kind}
+          {item.chip ? ` · ${item.chip}` : ""} · {new URL(item.url).pathname}
+        </span>
+      </div>
+      <div class="comment">{item.comment}</div>
+      {item.thread.length > 0 && (
+        <div class="thread">
+          {item.thread.map((m) => (
+            <div class={`msg ${m.author}`}>
+              <div class="small muted">{m.author === "agent" ? (m.kind === "question" ? "Agent asks" : "Agent") : "You"}</div>
+              {m.body}
+              {m.choices && item.status === "needs_input" && (
+                <div class="row">
+                  {m.choices.map((c) => (
+                    <button class="btn" onClick={(e) => { e.stopPropagation(); rpc({ t: "reply", id: item.id, body: c }); }}>
+                      {c}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      {item.resolution && <div class="resolution">{item.resolution.summary}</div>}
+      {["sent", "claimed", "needs_input", "reopened"].includes(item.status) && (
+        <textarea
+          ref={reply}
+          class="field"
+          rows={2}
+          placeholder={item.status === "needs_input" ? "Answer the agent (Enter sends)" : "Note for the agent (Enter sends)"}
+          onClick={(e) => e.stopPropagation()}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              send();
+            }
+          }}
+        />
+      )}
+      {item.status === "resolved" && (
+        <div class="row" onClick={(e) => e.stopPropagation()}>
+          {reopen ? (
+            <>
+              <textarea ref={note} class="field" rows={2} placeholder="What's still wrong? (optional)" />
+              <button class="btn primary" onClick={() => rpc({ t: "reopen", id: item.id, note: note.current?.value })}>
+                Reopen
+              </button>
+            </>
+          ) : (
+            <>
+              <button class="btn primary" onClick={() => rpc({ t: "accept", id: item.id })}>
+                Accept
+              </button>
+              <button class="btn" onClick={() => setReopen(true)}>
+                Reopen
+              </button>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SiteSettings({ site, settings }: { site: string; settings: Settings }) {
+  const cur = settings.sites[site] ?? {};
+  const patch = (p: Partial<NonNullable<Settings["sites"][string]>>) => rpc({ t: "setSettings", patch: { sites: { ...settings.sites, [site]: { ...cur, ...p } } } });
+  return (
+    <details class="card glass">
+      <summary>This site</summary>
+      <label class="opt">
+        <input
+          type="checkbox"
+          checked={!!cur.alwaysOn}
+          onChange={async (e) => {
+            const on = (e.target as HTMLInputElement).checked;
+            if (on) {
+              const ok = await chrome.permissions.request({ origins: [`${site}/*`] });
+              if (!ok) return;
+            }
+            await rpc({ t: "alwaysOn", origin: site, on });
+          }}
+        />
+        Always on for this site
+      </label>
+      <label class="opt">
+        <input type="checkbox" checked={screenshotsOn(settings, site)} onChange={(e) => patch({ screenshots: (e.target as HTMLInputElement).checked })} />
+        Screenshots
+      </label>
+      <label class="opt">
+        <input type="checkbox" checked={errorCaptureOn(settings, site)} onChange={(e) => patch({ errorCapture: (e.target as HTMLInputElement).checked })} />
+        Capture browser errors
+      </label>
+      <label class="opt">
+        <input type="checkbox" checked={!!cur.passKeysInMouse} onChange={(e) => patch({ passKeysInMouse: (e.target as HTMLInputElement).checked })} />
+        Pass single keys to the page in Mouse mode
+      </label>
+    </details>
+  );
+}
+
+function GeneralSettings({ settings }: { settings: Settings }) {
+  const set = (patch: Partial<Settings>) => rpc({ t: "setSettings", patch });
+  const check = (key: keyof Settings, label: string) => (
+    <label class="opt">
+      <input type="checkbox" checked={!!settings[key]} onChange={(e) => set({ [key]: (e.target as HTMLInputElement).checked } as Partial<Settings>)} />
+      {label}
+    </label>
+  );
+  return (
+    <details class="card glass">
+      <summary>Settings</summary>
+      {check("allowQuestions", "Agents may ask questions")}
+      {check("notifyQuestions", "Desktop notification for questions")}
+      {check("copyPromptOnStart", "Copy agent prompt on session start")}
+      {check("screenshots", "Screenshots")}
+      <label class="opt">
+        Session idle timeout
+        <input
+          class="field"
+          style={{ width: "70px" }}
+          type="number"
+          min={2}
+          max={120}
+          value={settings.idleMinutes}
+          onChange={(e) => set({ idleMinutes: Math.max(2, Math.min(120, Number((e.target as HTMLInputElement).value) || 10)) })}
+        />
+        min
+      </label>
+      <label class="opt">
+        Theme
+        <select class="field" style={{ width: "auto" }} value={settings.theme} onChange={(e) => set({ theme: (e.target as HTMLSelectElement).value as Settings["theme"] })}>
+          <option value="glass">Glass</option>
+          <option value="solid">Solid</option>
+        </select>
+        <select class="field" style={{ width: "auto" }} value={settings.appearance} onChange={(e) => set({ appearance: (e.target as HTMLSelectElement).value as Settings["appearance"] })}>
+          <option value="auto">Auto</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+        <input type="color" value={settings.accent} onChange={(e) => set({ accent: (e.target as HTMLInputElement).value })} aria-label="Accent colour" />
+      </label>
+      <details>
+        <summary>Advanced</summary>
+        <label class="opt">
+          <input type="checkbox" checked={settings.localOnly} onChange={(e) => set({ localOnly: (e.target as HTMLInputElement).checked })} />
+          Local only (no tunnel; only agents on this computer). Applies to the next session.
+        </label>
+        <label class="opt">
+          Keep resolved items for
+          <input class="field" style={{ width: "70px" }} type="number" min={1} value={settings.retentionDays} onChange={(e) => set({ retentionDays: Math.max(1, Number((e.target as HTMLInputElement).value) || 30) })} />
+          days
+        </label>
+      </details>
+    </details>
+  );
+}
+
+render(<Panel />, document.getElementById("app")!);

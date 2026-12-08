@@ -1,0 +1,10 @@
+{
+  "v": 1,
+  "type": "hello",
+  "id": "r1",
+  "payload": {
+    "ok": true,
+    "version": "0.1.0",
+    "sessionId": "9f2c1a7b3d4e5f60"
+  }
+}

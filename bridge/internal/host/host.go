@@ -71,6 +71,28 @@ func Prompt(link string) string {
 	return "Connect to my Glassmark review session: " + link + " Read it with curl, follow the instructions there, and wait for my feedback."
 }
 
+// Payloads of extension → bridge messages (see protocol/fixtures).
+type (
+	HelloPayload struct {
+		Version  string            `json:"version"`
+		Settings *session.Settings `json:"settings"`
+	}
+	SendPayload struct {
+		IDs []string `json:"ids"`
+	}
+	BlobPayload struct {
+		Name string `json:"name"`
+		Data string `json:"data"`
+	}
+	ThreadPayload struct {
+		ID   string `json:"id"`
+		Body string `json:"body"`
+	}
+	KeepalivePayload struct {
+		Active bool `json:"active"`
+	}
+)
+
 // Runtime is written to <home>/run/session.json for the CLI.
 type Runtime struct {
 	PID         int    `json:"pid"`
@@ -167,10 +189,7 @@ func (b *bridge) run(ctx context.Context) (string, error) {
 	if first.Type != "hello" {
 		return "", fmt.Errorf("first message was %q, not hello", first.Type)
 	}
-	var hello struct {
-		Version  string            `json:"version"`
-		Settings *session.Settings `json:"settings"`
-	}
+	var hello HelloPayload
 	json.Unmarshal(first.Payload, &hello)
 	settings := session.DefaultSettings()
 	if hello.Settings != nil {
@@ -369,9 +388,7 @@ func reply(b *bridge, e nm.Envelope, payload any, err error) {
 func (b *bridge) handle(e nm.Envelope) {
 	switch e.Type {
 	case "keepalive":
-		var p struct {
-			Active bool `json:"active"`
-		}
+		var p KeepalivePayload
 		json.Unmarshal(e.Payload, &p)
 		if p.Active {
 			b.sess.Activity()
@@ -400,9 +417,7 @@ func (b *bridge) handle(e nm.Envelope) {
 		reply(b, e, map[string]any{"ok": true, "item": saved}, nil)
 	case "item.send":
 		b.sess.Activity()
-		var p struct {
-			IDs []string `json:"ids"`
-		}
+		var p SendPayload
 		json.Unmarshal(e.Payload, &p)
 		items, err := b.sess.Send(p.IDs)
 		var ids []string
@@ -413,10 +428,7 @@ func (b *bridge) handle(e nm.Envelope) {
 		reply(b, e, map[string]any{"ok": err == nil, "sent": ids}, err)
 	case "blob.put":
 		b.sess.Activity()
-		var p struct {
-			Name string `json:"name"`
-			Data string `json:"data"`
-		}
+		var p BlobPayload
 		if err := json.Unmarshal(e.Payload, &p); err != nil {
 			reply(b, e, nil, err)
 			return
@@ -428,10 +440,7 @@ func (b *bridge) handle(e nm.Envelope) {
 		reply(b, e, nil, err)
 	case "thread.append":
 		b.sess.Activity()
-		var p struct {
-			ID   string `json:"id"`
-			Body string `json:"body"`
-		}
+		var p ThreadPayload
 		json.Unmarshal(e.Payload, &p)
 		it, err := b.sess.Reply(p.ID, p.Body)
 		if err == nil {

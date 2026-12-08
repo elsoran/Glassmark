@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "type": "hello",
+  "id": "r1",
+  "payload": {
+    "version": "0.1.0",
+    "settings": {
+      "idleMinutes": 10,
+      "allowQuestions": true,
+      "localOnly": false,
+      "retentionDays": 30
+    }
+  }
+}
