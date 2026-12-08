@@ -7,6 +7,7 @@ import { elementAt, elementContext, resolveSelector, selectorFor } from "./conte
 import { collectEvidence, currentViewport, type Shot } from "./evidence";
 import { rpc } from "./rpc";
 import { isLocalhost, screenshotsOn } from "../shared/settings";
+import { HELP } from "../shared/help";
 import { type Draft, type Mode, type Store, useStore } from "./store";
 import { DrawLayer, PickLayer, SavedDrawings, TextLayer } from "./modes";
 import type { ViewportOp, ViewportState } from "../background/viewport";
@@ -380,8 +381,6 @@ function ItemCard({ store, id }: { store: Store; id: string }) {
 function Toolbar({ store }: { store: Store }) {
   const s = useStore(store);
   const session = s.snapshot.session;
-  const live = !!session && !session.ended && session.tunnel === "up";
-  const local = !!session && !session.ended && session.tunnel === "off" && !!session.link;
   let status = "";
   if (s.snapshot.app === "missing") status = "App not installed";
   else if (s.snapshot.app === "connecting" || session?.tunnel === "starting") status = "Starting…";
@@ -400,21 +399,9 @@ function Toolbar({ store }: { store: Store }) {
           {ICON(m.icon)}
         </button>
       ))}
-      {(live || local) && (
-        <span class="live" title={live ? "A public link is open for this session" : "Local-only link"}>
-          <span class="dot" />
-          {live ? "Live link" : "Local link"}
-          <button class="btn" title="End session (Alt+Shift+Q)" aria-label="End session" onClick={() => rpc({ t: "endSession" })}>
-            ✕
-          </button>
-        </span>
-      )}
       {status && <span class="label">{status}</span>}
       <button class="btn" title="Side panel (L)" onClick={() => rpc({ t: "openPanel" })}>
         ☰
-      </button>
-      <button class="btn" title="Keys (?)" onClick={() => store.set((st) => ({ help: !st.help }))}>
-        ?
       </button>
     </div>
   );
@@ -535,20 +522,6 @@ export async function sendAll(store: Store): Promise<void> {
   store.toast(r?.error ?? (r?.sent ? `Sent ${r.sent} item${r.sent === 1 ? "" : "s"}` : "No drafts to send"));
 }
 
-const HELP: [string, string][] = [
-  ["M / Esc", "Turn modes off and use the page normally"],
-  ["C", "Comment: click anywhere to pin a comment"],
-  ["P", "Pick: choose an element (↑ ↓ ← → to move)"],
-  ["D", "Draw: F pen, R box, A arrow, B blur, Z undo, Enter to comment"],
-  ["T", "Text: select text and type the replacement"],
-  ["S", "Send drafts"],
-  ["L", "Side panel"],
-  ["H", "Hide or show markup"],
-  ["1–6, 0", "Viewport presets, restore"],
-  ["[ ] { }", "Narrow or widen by 10 / 100 px"],
-  ["O / W", "Swap width and height / exact width"],
-  ["`", "Pass the next key to the page"],
-];
 
 function Help({ store }: { store: Store }) {
   return (

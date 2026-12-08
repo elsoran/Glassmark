@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { Agent } from "../lib/agent";
-import { arm, buildAll, launch, openSite, overlay, registerHost, session, tabIdOf, waitForLink, type Env } from "../lib/harness";
+import { arm, buildAll, launch, openPanel, openSite, overlay, registerHost, session, tabIdOf, waitForLink, type Env } from "../lib/harness";
 
 let env: Env;
 test.afterEach(async () => {
@@ -90,14 +90,15 @@ test("session start copies the agent prompt", async () => {
   expect(prompt).toBe(`Connect to my Glassmark review session: ${link} Read it with curl, follow the instructions there, and wait for my feedback.`);
 });
 
-test("End session in the toolbar, then a fresh session with the open item", async () => {
+test("End session in the panel, then a fresh session with the open item", async () => {
   env = await launch();
   const page = await openSite(env);
   await arm(env, page);
   const link = await waitForLink(env);
   await leaveOpenItem(page);
   const p = pids(env);
-  await overlay(page).getByRole("button", { name: "End session" }).click();
+  const panel = await openPanel(env, page);
+  await panel.getByRole("button", { name: "End session" }).click();
   await expect(overlay(page).locator(".toast", { hasText: "Session ended" })).toBeVisible();
   await expectEnded(env, link, p);
   await reopen(env, page, link);
@@ -144,7 +145,7 @@ test("Local only gives a loopback link and starts no tunnel", async () => {
   await arm(env, page);
   const link = await waitForLink(env);
   expect(link).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/s\/[A-Za-z0-9_-]{43}\/$/);
-  await expect(overlay(page).locator(".live")).toContainText("Local link");
+  expect((await session(env))!.localOnly).toBe(true);
   expect(fs.existsSync(path.join(env.home, "stub.pid"))).toBe(false);
   expect((await new Agent(link).index()).text).toContain("0 open items");
 });

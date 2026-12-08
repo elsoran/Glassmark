@@ -7,6 +7,7 @@ import { InstallApp } from "../ui/install";
 import { STATUS_LABEL, sortForList, tone, type Item } from "../shared/item";
 import type { Broadcast, Request, Snapshot } from "../shared/messages";
 import { errorCaptureOn, screenshotsOn, withDefaults, type Settings } from "../shared/settings";
+import { HELP } from "../shared/help";
 
 const style = document.createElement("style");
 style.textContent = glassCSS + pageCSS;
@@ -148,6 +149,7 @@ function Panel() {
       ) : (
         <div class="muted small">No website open</div>
       )}
+      <Shortcuts />
       <GeneralSettings settings={s} />
     </div>
   );
@@ -343,6 +345,24 @@ function SiteSettings({ site, settings }: { site: string; settings: Settings }) 
         <input type="checkbox" checked={!!cur.passKeysInMouse} onChange={(e) => patch({ passKeysInMouse: (e.target as HTMLInputElement).checked })} />
         Pass single keys to the page in Mouse mode
       </label>
+    </details>
+  );
+}
+
+function Shortcuts() {
+  return (
+    <details class="card glass">
+      <summary>Shortcuts</summary>
+      <dl class="shortcuts small">
+        {HELP.map(([k, v]) => (
+          <>
+            <dt>
+              <kbd>{k}</kbd>
+            </dt>
+            <dd>{v}</dd>
+          </>
+        ))}
+      </dl>
     </details>
   );
 }

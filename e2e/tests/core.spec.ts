@@ -20,7 +20,7 @@ test("comment, send, and a full agent round trip", async () => {
   const link = await waitForLink(env);
   const s = await session(env);
   expect(s!.prompt).toBe(`Connect to my Glassmark review session: ${link} Read it with curl, follow the instructions there, and wait for my feedback.`);
-  await expect(root.getByText("Live link")).toBeVisible();
+  expect(s!.tunnel).toBe("up");
 
   // Typing in page inputs never triggers Glassmark.
   await page.locator("#subject").click();

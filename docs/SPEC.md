@@ -233,7 +233,7 @@ Streamable HTTP, JSON responses only (no SSE through quick tunnels), using the o
 - The bridge binds to `127.0.0.1` only, on a random port. Every route sits under `/s/<secret>/`; anything else returns 404. Wrong-secret requests are rate-limited.
 - A new secret and a new tunnel every session; both die when the session ends. Old links return 404 even if a later session reuses the tunnel hostname.
 - Reject any request that carries an `Origin` header. Agents don't send one and browsers always do on cross-origin requests, so this stops web pages from driving the API.
-- The toolbar shows a visible "Live link" indicator while a tunnel is open; End session is one click.
+- The panel shows whether a public or local-only link is open; End session is one click there (and `Alt+Shift+Q`).
 - Native host manifest allows only the extension ID.
 - Install scripts verify checksums for the bridge and `cloudflared`; release artifacts are signed; no telemetry; no network calls except release downloads and the tunnel.
 - Per-site permissions; "no screenshots" and "no error capture" per site; redaction (blur boxes, `input[type=password]`, configured selectors); retention purge.

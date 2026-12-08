@@ -19,12 +19,6 @@ export const overlayCSS = /* css */ `
 .toolbar .btn.icon { padding: 0; width: 32px; justify-content: center; }
 .toolbar .btn.icon svg { display: block; }
 .toolbar .label { padding: 0 6px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.live {
-  display: inline-flex; align-items: center; gap: 6px; padding: 0 4px 0 10px; height: 28px;
-  border-radius: 999px; background: color-mix(in srgb, var(--resolved) 18%, transparent);
-}
-.live .dot { background: var(--resolved); box-shadow: 0 0 8px var(--resolved); }
-.live .btn { min-height: 22px; min-width: 22px; padding: 0 6px; }
 .status-dot { background: var(--muted); }
 
 .pins { position: fixed; inset: 0; }
