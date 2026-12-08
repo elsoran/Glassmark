@@ -76,10 +76,12 @@ const manifest = {
   // Pins the extension ID for unpacked and release-zip installs (see docs/DECISIONS.md).
   key: fs.readFileSync(path.join(root, "manifest-key.txt"), "utf8").trim(),
   icons,
-  action: { default_title: "Glassmark: arm this tab (Alt+Shift+G)", default_icon: icons },
+  action: { default_title: "Glassmark: arm this tab, or open its panel (Alt+Shift+G turns it off)", default_icon: icons },
   background: { service_worker: "background.js", type: "module" },
-  side_panel: { default_path: "sidepanel/index.html" },
-  permissions: ["activeTab", "scripting", "storage", "nativeMessaging", "sidePanel", "notifications", "offscreen", "clipboardWrite"],
+  permissions: ["activeTab", "scripting", "storage", "nativeMessaging", "notifications", "offscreen", "clipboardWrite"],
+  // The overlay frames the panel page in its slide-over. A framed panel renders
+  // only with its tab's token (src/shared/panel.ts), so other sites get a blank page.
+  web_accessible_resources: [{ resources: ["sidepanel/index.html"], matches: ["<all_urls>"] }],
   optional_permissions: ["debugger"],
   optional_host_permissions: ["<all_urls>"],
   commands: {

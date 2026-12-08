@@ -6,7 +6,7 @@ export const HELP: [string, string][] = [
   ["D", "Draw: F pen, R box, A arrow, B blur, Z undo, Enter to comment"],
   ["T", "Text: select text and type the replacement"],
   ["S", "Send drafts"],
-  ["L", "Side panel"],
+  ["L", "Panel"],
   ["H", "Hide or show markup"],
   ["1–6, 0", "Viewport presets, restore"],
   ["[ ] { }", "Narrow or widen by 10 / 100 px"],

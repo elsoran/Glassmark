@@ -29,15 +29,15 @@ If you install the app first, it opens the extension's page and asks you to inst
 
 1. Open a page and click the Glassmark button, or press `Alt+Shift+G`. A session starts and the agent prompt is copied:
    `Connect to my Glassmark review session: https://….trycloudflare.com/s/…/ Read it with curl, follow the instructions there, and wait for my feedback.`
-2. Paste it to your agent. The side panel shows **Agent connected** once it has read the link.
-3. Mark up the page and press `S` to send. (Turn on **Live** in the side panel to send each item as you save it.)
+2. Paste it to your agent. The panel (`L`) shows **Agent connected** once it has read the link.
+3. Mark up the page and press `S` to send. (Turn on **Live** in the panel to send each item as you save it.)
 4. Pins show progress: working, a question (`?`) you answer inline, or resolved with the agent's summary. **Accept** archives an item; **Reopen** sends it back with a note.
 
 The session ends when you close the browser, after 10 minutes without your activity (paused while the agent is working or waiting for your answer), or when you click ✕ on the toolbar, press `Alt+Shift+Q` or run `glassmark quit`. Unresolved items come back in the next session's link.
 
 ## Keys
 
-Glassmark keys work on armed tabs when you're not typing in a field. Page shortcuts don't see them. All keys can be remapped in the side panel.
+Glassmark keys work on armed tabs when you're not typing in a field. Page shortcuts don't see them. All keys can be remapped in the panel.
 
 | Key | Does |
 |---|---|
@@ -47,7 +47,7 @@ Glassmark keys work on armed tabs when you're not typing in a field. Page shortc
 | `D` | Draw: `F` pen, `R` box, `A` arrow, `B` blur box, `Z` undo, `Enter` to comment, `Esc` discards |
 | `T` | Text: select text and type the replacement in place. `Enter` saves, `Esc` reverts, `Tab` adds a note, `\` shows the original |
 | `S` | Send drafts |
-| `L` | Side panel |
+| `L` | Panel (slides over from the right) |
 | `H` | Hide or show markup |
 | `?` | All keys |
 | `1`–`6` | Viewport presets (375, 430, 768, 1024, 1280, 1440) |
@@ -57,6 +57,8 @@ Glassmark keys work on armed tabs when you're not typing in a field. Page shortc
 | `0` | Restore the viewport |
 | `` ` `` | Pass the next key to the page |
 | `Alt+Shift+G` / `Alt+Shift+S` / `Alt+Shift+Q` | Arm or disarm the tab / send / end the session |
+
+On an armed tab, the Glassmark toolbar button opens and closes the panel.
 
 You can also drag the right edge of the viewport. Widths below 500 px use Chrome's page emulation; the first time, Glassmark asks for that permission in a small window and Chrome shows a bar while it's on.
 
@@ -76,7 +78,7 @@ The agent prompt is all an agent needs. The link's index lists the open items an
 
 **Cloud sandboxes** often only allow outbound traffic to listed domains. Allow `*.trycloudflare.com` in the sandbox's network settings, or the agent can't reach the link.
 
-**Local only** (side panel, Settings) skips the tunnel and gives an `http://127.0.0.1:…` link. Only agents on the same computer can use it.
+**Local only** (panel, Settings) skips the tunnel and gives an `http://127.0.0.1:…` link. Only agents on the same computer can use it.
 
 ## Privacy
 
