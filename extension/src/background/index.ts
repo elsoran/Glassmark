@@ -353,8 +353,26 @@ chrome.commands.onCommand.addListener(async (command, tab) => {
   if (command === "end-session") endSession();
 });
 
+/** Open the side panel. Call without awaiting anything first (user gesture). */
+function openPanel(windowId: number | undefined): Promise<{ error?: string }> {
+  if (windowId === undefined) return Promise.resolve({ error: "no window" });
+  return chrome.sidePanel.open({ windowId }).then(
+    () => ({}),
+    (e) => {
+      console.warn("glassmark: side panel did not open", e);
+      return { error: String(e) };
+    },
+  );
+}
+
 chrome.runtime.onMessage.addListener((msg: Request & { t: string }, sender, respond) => {
   if ((msg.t as string) === "offscreen-copy") return false;
+  if (msg.t === "openPanel") {
+    // sidePanel.open() needs the click's user gesture, which ends at the first
+    // await, so it must be called before anything else here.
+    openPanel(sender.tab?.windowId).then(respond);
+    return true;
+  }
   handle(msg, sender).then(respond, (e) => respond({ error: String(e) }));
   return true;
 });
@@ -406,11 +424,6 @@ async function handle(msg: Request, sender: chrome.runtime.MessageSender): Promi
     case "activity":
       active = true;
       return {};
-    case "openPanel": {
-      const windowId = sender.tab?.windowId;
-      if (windowId !== undefined) await chrome.sidePanel.open({ windowId }).catch(() => {});
-      return {};
-    }
     case "endSession":
       endSession();
       return {};
